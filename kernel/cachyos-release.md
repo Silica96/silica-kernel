@@ -1,15 +1,17 @@
-## CachyOS Linux 7.3.6-3
+## CachyOS Linux 7.3.7-2
 
-Based on Linux 7.3.6
-Previous release: `cachyos-7.3.6-2`
+Based on Linux 7.3.7
+Previous release: `cachyos-7.3.7-1`
 
-### Changes since `cachyos-7.3.6-2`
+### Changes since `cachyos-7.3.7-1`
 
+- Updated branch: **7.3/fixes**
+    - `+` x86/cpu/amd: Fix unterminated string in RDSEED32 warning
 
 ### Applied branches
 
 #### 7.3/fixes
-- `d22a7de9ad50` kbuild: AutoFDO: Disable Profi (-fno-sample-profile-use-profi)
+- `25b5fab390b7` x86/cpu/amd: Fix unterminated string in RDSEED32 warning
 
 #### 7.3/zram
 - `e823a1bcdce3` zram: fix idle age_sec underflow in idle_store()
@@ -112,38 +114,37 @@ Previous release: `cachyos-7.3.6-2`
 - `1d1df75336dc` sched/cache: Avoid publishing partial LLC utilization
 
 #### 7.3/hdmi
-- `bfd02102c6db` drm/amd/display: Add 2.1 FreeSync support for AMD VSDB EDID Block
-- `6667afd57f77` drm/edid: parse HDMI 2.1 gaming (ALLM/VRR) capabilities from HF-VSDB
-- `9ad5475bc364` drm/amd/display: Add HDMI 2.1 VRR support from HF-VSDB
-- `a0596ba19d53` drm/amd/display: Enable HDMI ALLM for Gaming-VRR
-- `6f11071b4a1a` drm: Add passive_vrr properties for passive/desktop VRR
-- `5a42488d82a8` drm/amd/display: Use passive_vrr properties in amdgpu
-- `96f023bb8c13` drm/amd/display: Keep FreeSync for HF-VSDB VRR sinks in MCCS fallback
+- `4dd838d6ff77` drm/amd/display: Add 2.1 FreeSync support for AMD VSDB EDID Block
+- `6d6e0dc87bc5` drm/edid: parse HDMI 2.1 gaming (ALLM/VRR) capabilities from HF-VSDB
+- `ba5f518c11f6` drm/amd/display: Add HDMI 2.1 VRR support from HF-VSDB
+- `39c2bf2f3172` drm/amd/display: Enable HDMI ALLM for Gaming-VRR
+- `d115480b2674` drm: Add passive_vrr properties for passive/desktop VRR
+- `595c33035d41` drm/amd/display: Use passive_vrr properties in amdgpu
+- `43e40ab66cc0` drm/amd/display: Keep FreeSync for HF-VSDB VRR sinks in MCCS fallback
+- `e7b9f96d1131` drm/amd/display: Keep HF-VSDB VRR when the FreeSync VCP check runs
 
 #### 7.3/fixes
-- `c90c777f9f7c` x86/cpu/amd: Don't clear RDSEED32 bit on znver5
-- `df68eb7bafa0` drm/i915/rc6: Disable RC6 for InfinityBook Pro Gen8
-- `13805bdf27ca` drm/i915/rc6: Add another Boardname to "Disable RC6 for InfinityBook Pro Gen8"
-- `eb155ccbd456` Add BT support for PRIME B650M-A AX6 II motherboard
-- `a82b45662d41` bluetooth: btusb: Add VID/PID 13d3:3625
-- `3abc003bf2a4` sched/fair: do not scan twice in detach_tasks()
-- `f38c1aede384` sched/core: Make finish_task_switch() and its subfunctions always inline
-- `929056a37f56` USB: core: sanitize string descriptors against C0 control characters
-- `99d4f73dbc9c` i2c: Force ASUE140D touchpad i2c freq to 100khz
-- `3ae3d192fabb` wifi: iwlwifi: mld: skip TX when firmware is dead
-- `18a890878b51` sof: Add quirk for Dell XPS 13 DX13260
-- `d10310a163ce` Revert "drm/gud: validate TV mode names before creating enum property"
-- `68f054f6774b` mm/slub: refill prefilled sheaves from the barn
-- `2d0a9e75fe41` wireguard: queueing: preserve tstamp_type when encapsulating packet
-- `6ac9c0cb071f` drm/i915/dp: On DPCD init wake the DPRx for eDP
-- `84967922853d` cpufreq/amd-pstate: Skip auto_sel write when it already matches the mode
-- `e93468e0030d` HID: logitech-hidpp: read G920 force feedback config before hid_connect()
-- `a558a2bbbfc3` usb: pci-quirks: always assert xHCI OS ownership
-- `06697f5e15b6` apparmor: convert duplicated dfa transitions to match_char()
-- `1236df3b85d0` PCI: vmd: Flush DMA writes before handling MSI on Meteor Lake
-- `5f35c1ed9a38` PCI: vmd: Flush DMA writes before handling MSI on Arrow Lake
-- `3f1d6b739afe` wifi: brcmfmac: map msgbuf RX packet IDs bidirectional
-- `5aec130e7f6b` HID: playstation: Ignore DualSense Bluetooth audio reports as input
+- `90bbd26b339b` x86/cpu/amd: Don't clear RDSEED32 bit on znver5
+- `b40db0636a10` drm/i915/rc6: Disable RC6 for InfinityBook Pro Gen8
+- `6a9eecd1e045` drm/i915/rc6: Add another Boardname to "Disable RC6 for InfinityBook Pro Gen8"
+- `a4abf4b65467` Add BT support for PRIME B650M-A AX6 II motherboard
+- `4389686c4f57` bluetooth: btusb: Add VID/PID 13d3:3625
+- `d6daf7b093d2` sched/fair: do not scan twice in detach_tasks()
+- `002485ba384f` sched/core: Make finish_task_switch() and its subfunctions always inline
+- `686966b053a9` USB: core: sanitize string descriptors against C0 control characters
+- `f43a13063e61` i2c: Force ASUE140D touchpad i2c freq to 100khz
+- `4e1e882247c9` wifi: iwlwifi: mld: skip TX when firmware is dead
+- `5b5fe41dc868` sof: Add quirk for Dell XPS 13 DX13260
+- `0c24cdda312d` Revert "drm/gud: validate TV mode names before creating enum property"
+- `3e7a80ffb585` mm/slub: refill prefilled sheaves from the barn
+- `c3d73970544d` drm/i915/dp: On DPCD init wake the DPRx for eDP
+- `de1dd46175a9` HID: logitech-hidpp: read G920 force feedback config before hid_connect()
+- `4e48bd10fb22` usb: pci-quirks: always assert xHCI OS ownership
+- `ce9fe1cd3ac0` HID: playstation: Ignore DualSense Bluetooth audio reports as input
+- `7149b9350136` kbuild: AutoFDO: Disable Profi (-fno-sample-profile-use-profi)
+- `a775ce637353` drm/amd/pm: Fix SMU messages after system resume for smu 11.0.x
+- `ed6c4ff6bab4` ALSA: hda/realtek: Fix regression on Lenovo Legion 16IRX9H
+- `b07fde386db0` Bluetooth: btusb: Add Realtek RTL8821CE device 13d3:3558
 
 #### 7.3/cachy
 - `e4cd5992b0de` add sysctl to allow disabling unprivileged CLONE_NEWUSER
