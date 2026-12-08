@@ -52,10 +52,10 @@ index 782389b..0350851 100644
  F:	drivers/nvmem/apple-efuses.c
  F:	drivers/nvmem/apple-spmi-nvmem.c
 diff --git a/Makefile b/Makefile
-index 77f1458..ecac481 100644
+index 40a6255..656affb 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -933,11 +933,20 @@ KBUILD_CFLAGS	+= -fno-delete-null-pointer-checks
+@@ -934,11 +934,20 @@ KBUILD_CFLAGS	+= -fno-delete-null-pointer-checks
  ifdef CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE
  KBUILD_CFLAGS += -O2
  KBUILD_RUSTFLAGS += -Copt-level=2
@@ -192,10 +192,10 @@ index 6e7a366..298f4ad 100644
  	bool "Generic x86 support"
  	depends on X86_32
 diff --git a/arch/x86/Makefile b/arch/x86/Makefile
-index 8af6b80..ba6de64 100644
+index 01c8488..28fd41b 100644
 --- a/arch/x86/Makefile
 +++ b/arch/x86/Makefile
-@@ -167,10 +167,22 @@ ifdef CONFIG_X86_NATIVE_CPU
+@@ -168,10 +168,22 @@ ifdef CONFIG_X86_NATIVE_CPU
  
          # generate_rust_target.rs handles Rust APX gating.
          KBUILD_RUSTFLAGS += -Ctarget-cpu=native
@@ -2634,10 +2634,35 @@ index 0000000..e55d966
 +MODULE_DESCRIPTION(ADIOS_PROGNAME);
 \ No newline at end of file
 diff --git a/block/elevator.c b/block/elevator.c
-index 66edf1a..c94d83b 100644
+index 66edf1a..55b03a4 100644
 --- a/block/elevator.c
 +++ b/block/elevator.c
-@@ -740,6 +740,19 @@ void elevator_set_default(struct request_queue *q)
+@@ -654,10 +654,24 @@ static int elevator_change(struct request_queue *q, struct elv_change_ctx *ctx)
+ {
+ 	unsigned int memflags;
+ 	struct blk_mq_tag_set *set = q->tag_set;
++	bool unchanged;
+ 	int ret = 0;
+ 
+ 	lockdep_assert_held(&set->update_nr_hwq_lock);
+ 
++	/*
++	 * Skip freezing the queue if nothing would change. This can race with
++	 * another elevator change, which at worst leads to a redundant switch.
++	 */
++	mutex_lock(&q->elevator_lock);
++	if (q->elevator)
++		unchanged = elevator_match(q->elevator->type, ctx->name);
++	else
++		unchanged = !strncmp(ctx->name, "none", 4);
++	mutex_unlock(&q->elevator_lock);
++	if (unchanged)
++		return 0;
++
+ 	if (strncmp(ctx->name, "none", 4)) {
+ 		ret = blk_mq_alloc_sched_res(q, ctx->type, &ctx->res,
+ 				set->nr_hw_queues);
+@@ -740,6 +754,19 @@ void elevator_set_default(struct request_queue *q)
  	if (q->tag_set->flags & BLK_MQ_F_NO_SCHED_BY_DEFAULT)
  		return;
  
@@ -2657,7 +2682,7 @@ index 66edf1a..c94d83b 100644
  	/*
  	 * For single queue devices, default to using mq-deadline. If we
  	 * have multiple queues or mq-deadline is not available, default
-@@ -749,13 +762,10 @@ void elevator_set_default(struct request_queue *q)
+@@ -749,13 +776,10 @@ void elevator_set_default(struct request_queue *q)
  	if (!ctx.type)
  		return;
  
@@ -3789,7 +3814,7 @@ index 08da381..d55615f 100644
  	.release_params	= zstd_release_params,
  	.name		= "zstd",
 diff --git a/drivers/block/zram/zcomp.c b/drivers/block/zram/zcomp.c
-index 974c469..79ed957 100644
+index 974c469..ad8c7dc 100644
 --- a/drivers/block/zram/zcomp.c
 +++ b/drivers/block/zram/zcomp.c
 @@ -7,6 +7,8 @@
@@ -3895,7 +3920,14 @@ index 974c469..79ed957 100644
  
  		/*
  		 * Inspired by zswap
-@@ -134,12 +176,51 @@ struct zcomp_strm *zcomp_stream_get(struct zcomp *comp)
+@@ -128,18 +170,91 @@ struct zcomp_strm *zcomp_stream_get(struct zcomp *comp)
+ 		 * so then unlock and re-try on the current CPU.
+ 		 */
+ 		mutex_lock(&zstrm->lock);
+-		if (likely(zstrm->buffer))
++		if (zstrm->buffer)
+ 			return zstrm;
+ 		mutex_unlock(&zstrm->lock);
  	}
  }
  
@@ -3906,55 +3938,98 @@ index 974c469..79ed957 100644
  }
  
 -int zcomp_compress(struct zcomp *comp, struct zcomp_strm *zstrm,
-+struct zcomp_dstrm *zcomp_dstrm_get(struct zcomp *comp,
-+				    enum zcomp_decomp_mode mode)
++bool zcomp_shared_decomp(struct zcomp *comp)
 +{
 +	/*
-+	 * Backends with a per-stream decompression context modify ->ctx
-+	 * during decompression and cannot share the stream concurrently.
++	 * Shared decompression is only safe when the backend has no
++	 * mutable per-stream decompression context.
 +	 */
-+	if (comp->ops->create_dctx)
-+		mode = ZCOMP_DECOMP_BOUNCE;
-+
-+	for (;;) {
-+		struct zcomp_dstrm *zstrm = raw_cpu_ptr(comp->dstream);
-+
-+		if (mode == ZCOMP_DECOMP_INPLACE) {
-+			down_read(&zstrm->lock);
-+			if (likely(zstrm->local_copy))
-+				return zstrm;
-+			up_read(&zstrm->lock);
-+		} else {
-+			down_write(&zstrm->lock);
-+			if (likely(zstrm->local_copy)) {
-+				zstrm->excl_locked = true;
-+				return zstrm;
-+			}
-+			up_write(&zstrm->lock);
-+		}
-+	}
++	return !comp->ops->create_dctx;
 +}
 +
-+void zcomp_dstrm_put(struct zcomp_dstrm *zstrm)
++static bool zcomp_dstrm_excl_trylock(struct zcomp_dstrm *zstrm)
 +{
-+	if (zstrm->excl_locked) {
-+		zstrm->excl_locked = false;
-+		up_write(&zstrm->lock);
-+	} else {
-+		up_read(&zstrm->lock);
++	/* Cheap pre-check: don't touch a busy stream's cachelines */
++	if (mutex_is_locked(&zstrm->excl_lock))
++		return false;
++	/*
++	 * Pin the stream.  The write side of ->lock is only taken by
++	 * zcomp_cpu_dead(), which also sets ->local_copy to NULL.
++	 */
++	if (!down_read_trylock(&zstrm->lock))
++		return false;
++	if (zstrm->local_copy && mutex_trylock(&zstrm->excl_lock))
++		return true;
++	up_read(&zstrm->lock);
++	return false;
++}
++
++static struct zcomp_dstrm *zcomp_dstrm_excl_tryget(struct zcomp *comp)
++{
++	unsigned int cpu, start = raw_smp_processor_id();
++	struct zcomp_dstrm *zstrm;
++
++	/* Best-effort start CPU hint; migration during the scan is fine */
++	for_each_online_cpu_wrap(cpu, start) {
++		zstrm = per_cpu_ptr(comp->dstream, cpu);
++		if (zcomp_dstrm_excl_trylock(zstrm))
++			return zstrm;
 +	}
++	return NULL;
++}
++
++struct zcomp_dstrm *zcomp_dstrm_get(struct zcomp *comp,
++				    enum zcomp_dstrm_mode mode)
++{
++	struct zcomp_dstrm *zstrm;
++
++	if (mode == ZCOMP_DSTRM_SHARED) {
++		for (;;) {
++			zstrm = raw_cpu_ptr(comp->dstream);
++			down_read(&zstrm->lock);
++			if (zstrm->local_copy)
++				return zstrm;
++			up_read(&zstrm->lock);
++		}
++	}
++
++	/* Checks zcomp_dstrm_excl_tryget() before touching the waitq */
++	wait_event(comp->dstrm_waitq, (zstrm = zcomp_dstrm_excl_tryget(comp)));
++	return zstrm;
++}
++
++void zcomp_dstrm_put(struct zcomp *comp, struct zcomp_dstrm *zstrm,
++		     enum zcomp_dstrm_mode mode)
++{
++	if (mode == ZCOMP_DSTRM_EXCLUSIVE) {
++		mutex_unlock(&zstrm->excl_lock);
++		up_read(&zstrm->lock);
++		if (wq_has_sleeper(&comp->dstrm_waitq))
++			wake_up(&comp->dstrm_waitq);
++		return;
++	}
++	up_read(&zstrm->lock);
 +}
 +
 +int zcomp_compress(struct zcomp *comp, struct zcomp_cstrm *zstrm,
  		   const void *src, unsigned int *dst_len)
  {
  	struct zcomp_req req = {
-@@ -157,58 +238,127 @@ int zcomp_compress(struct zcomp *comp, struct zcomp_strm *zstrm,
+@@ -157,58 +272,159 @@ int zcomp_compress(struct zcomp *comp, struct zcomp_strm *zstrm,
  	return ret;
  }
  
 -int zcomp_decompress(struct zcomp *comp, struct zcomp_strm *zstrm,
 -		     const void *src, unsigned int src_len, void *dst)
++static int zcomp_decompress_buf(struct zcomp *comp, struct zcomp_dstrm *zstrm,
++				struct scatterlist *sg, void *buf,
++				struct zcomp_req *req)
++{
++	sg_copy_to_buffer(sg, 2, buf, req->src_len);
++	req->src = buf;
++	return comp->ops->decompress(comp->params, &zstrm->ctx, req);
++}
++
 +int zcomp_decompress(struct zcomp *comp, struct zcomp_dstrm *zstrm,
 +		     struct scatterlist *sg, unsigned int src_len, void *dst)
  {
@@ -3964,26 +4039,43 @@ index 974c469..79ed957 100644
  		.src_len = src_len,
  		.dst_len = PAGE_SIZE,
  	};
-+	void *src = NULL;
++	void *src;
 +	int ret;
  
  	might_sleep();
 -	return comp->ops->decompress(comp->params, &zstrm->ctx, &req);
++	lockdep_assert_held(&zstrm->lock);
++	if (!zcomp_shared_decomp(comp))
++		lockdep_assert_held(&zstrm->excl_lock);
 +
 +	if (sg_is_last(sg)) {
 +		/* the object is contained within one page, read it in-place */
 +		src = kmap_local_page(sg_page(sg));
 +		req.src = src + sg->offset;
-+	} else {
-+		/* the object spans two pages, linearize it into local copy */
-+		lockdep_assert_held_write(&zstrm->lock);
-+		sg_copy_to_buffer(sg, 2, zstrm->local_copy, src_len);
-+		req.src = zstrm->local_copy;
++		ret = comp->ops->decompress(comp->params, &zstrm->ctx, &req);
++		kunmap_local(src);
++		return ret;
 +	}
 +
-+	ret = comp->ops->decompress(comp->params, &zstrm->ctx, &req);
-+	if (src)
-+		kunmap_local(src);
++	/* exclusive mode already holds ->excl_lock */
++	if (!zcomp_shared_decomp(comp))
++		return zcomp_decompress_buf(comp, zstrm, sg, zstrm->local_copy,
++					    &req);
++
++	/* shared mode: try a per-request bounce buffer first */
++	src = kmalloc(src_len, GFP_NOWAIT | __GFP_NOWARN);
++	if (src) {
++		ret = zcomp_decompress_buf(comp, zstrm, sg, src, &req);
++		kfree(src);
++		return ret;
++	}
++
++	/* fall back to ->local_copy serialized by ->excl_lock */
++	mutex_lock(&zstrm->excl_lock);
++	ret = zcomp_decompress_buf(comp, zstrm, sg, zstrm->local_copy, &req);
++	mutex_unlock(&zstrm->excl_lock);
++	if (wq_has_sleeper(&comp->dstrm_waitq))
++		wake_up(&comp->dstrm_waitq);
 +	return ret;
  }
  
@@ -4060,6 +4152,8 @@ index 974c469..79ed957 100644
  	if (ret)
  		goto cleanup;
  
+-	for_each_possible_cpu(cpu)
+-		mutex_init(&per_cpu_ptr(comp->stream, cpu)->lock);
 +	if (recomp) {
 +		comp->recomp_cstream = kzalloc_obj(*comp->recomp_cstream);
 +		if (!comp->recomp_cstream) {
@@ -4090,13 +4184,18 @@ index 974c469..79ed957 100644
 +		goto cleanup;
 +	}
 +
- 	for_each_possible_cpu(cpu)
--		mutex_init(&per_cpu_ptr(comp->stream, cpu)->lock);
-+		init_rwsem(&per_cpu_ptr(comp->dstream, cpu)->lock);
++	init_waitqueue_head(&comp->dstrm_waitq);
++
++	for_each_possible_cpu(cpu) {
++		struct zcomp_dstrm *zstrm = per_cpu_ptr(comp->dstream, cpu);
++
++		init_rwsem(&zstrm->lock);
++		mutex_init(&zstrm->excl_lock);
++	}
  
  	ret = cpuhp_state_add_instance(CPUHP_ZCOMP_PREPARE, &comp->node);
  	if (ret < 0)
-@@ -217,20 +367,31 @@ static int zcomp_init(struct zcomp *comp, struct zcomp_params *params)
+@@ -217,20 +433,31 @@ static int zcomp_init(struct zcomp *comp, struct zcomp_params *params)
  	return 0;
  
  cleanup:
@@ -4131,7 +4230,7 @@ index 974c469..79ed957 100644
  {
  	struct zcomp *comp;
  	int error;
-@@ -253,7 +414,7 @@ struct zcomp *zcomp_create(const char *alg, struct zcomp_params *params)
+@@ -253,7 +480,7 @@ struct zcomp *zcomp_create(const char *alg, struct zcomp_params *params)
  		return ERR_PTR(-EINVAL);
  	}
  
@@ -4141,28 +4240,29 @@ index 974c469..79ed957 100644
  		kfree(comp);
  		return ERR_PTR(error);
 diff --git a/drivers/block/zram/zcomp.h b/drivers/block/zram/zcomp.h
-index 81a0f3f..db9fc7a 100644
+index 81a0f3f..39efefc 100644
 --- a/drivers/block/zram/zcomp.h
 +++ b/drivers/block/zram/zcomp.h
-@@ -4,9 +4,17 @@
+@@ -4,9 +4,18 @@
  #define _ZCOMP_H_
  
  #include <linux/mutex.h>
 +#include <linux/rwsem.h>
++#include <linux/wait.h>
 +
 +struct scatterlist;
  
  #define ZCOMP_PARAM_NOT_SET	INT_MIN
  
-+enum zcomp_decomp_mode {
-+	ZCOMP_DECOMP_INPLACE,
-+	ZCOMP_DECOMP_BOUNCE,
++enum zcomp_dstrm_mode {
++	ZCOMP_DSTRM_SHARED,
++	ZCOMP_DSTRM_EXCLUSIVE,
 +};
 +
  struct deflate_params {
  	s32 winbits;
  };
-@@ -31,16 +39,23 @@ struct zcomp_params {
+@@ -31,16 +40,29 @@ struct zcomp_params {
  /*
   * Run-time driver context - scratch buffers, etc. It is modified during
   * request execution (compression/decompression), cannot be shared, so
@@ -4183,12 +4283,18 @@ index 81a0f3f..db9fc7a 100644
 +};
 +
 +struct zcomp_dstrm {
++	/*
++	 * Pins the stream: held in read mode by every user, regardless
++	 * of the decompression mode, and in write mode only by
++	 * zcomp_cpu_dead().
++	 */
 +	struct rw_semaphore lock;
-+	bool excl_locked;
++	/* Serializes users of the mutable stream state: ->local_copy, ->ctx */
++	struct mutex excl_lock;
  	/* local copy of handle memory */
  	void *local_copy;
  	struct zcomp_ctx ctx;
-@@ -60,8 +75,11 @@ struct zcomp_ops {
+@@ -60,8 +82,11 @@ struct zcomp_ops {
  	int (*decompress)(struct zcomp_params *params, struct zcomp_ctx *ctx,
  			  struct zcomp_req *req);
  
@@ -4202,18 +4308,19 @@ index 81a0f3f..db9fc7a 100644
  
  	int (*setup_params)(struct zcomp_params *params);
  	void (*release_params)(struct zcomp_params *params);
-@@ -71,7 +89,9 @@ struct zcomp_ops {
+@@ -71,7 +96,10 @@ struct zcomp_ops {
  
  /* dynamic per-device compression frontend */
  struct zcomp {
 -	struct zcomp_strm __percpu *stream;
 +	struct zcomp_dstrm __percpu *dstream;
++	wait_queue_head_t dstrm_waitq;
 +	struct zcomp_cstrm __percpu *cstream;
 +	struct zcomp_cstrm *recomp_cstream;
  	const struct zcomp_ops *ops;
  	struct zcomp_params *params;
  	struct hlist_node node;
-@@ -82,15 +102,20 @@ int zcomp_cpu_dead(unsigned int cpu, struct hlist_node *node);
+@@ -82,15 +110,22 @@ int zcomp_cpu_dead(unsigned int cpu, struct hlist_node *node);
  ssize_t zcomp_available_show(const char *comp, char *buf, ssize_t at);
  const char *zcomp_lookup_backend_name(const char *comp);
  
@@ -4227,9 +4334,11 @@ index 81a0f3f..db9fc7a 100644
 +struct zcomp_cstrm *zcomp_cstrm_get(struct zcomp *comp);
 +void zcomp_cstrm_put(struct zcomp_cstrm *zstrm);
 +
++bool zcomp_shared_decomp(struct zcomp *comp);
 +struct zcomp_dstrm *zcomp_dstrm_get(struct zcomp *comp,
-+				    enum zcomp_decomp_mode mode);
-+void zcomp_dstrm_put(struct zcomp_dstrm *zstrm);
++				    enum zcomp_dstrm_mode mode);
++void zcomp_dstrm_put(struct zcomp *comp, struct zcomp_dstrm *zstrm,
++		     enum zcomp_dstrm_mode mode);
  
 -int zcomp_compress(struct zcomp *comp, struct zcomp_strm *zstrm,
 +int zcomp_compress(struct zcomp *comp, struct zcomp_cstrm *zstrm,
@@ -4241,7 +4350,7 @@ index 81a0f3f..db9fc7a 100644
  
  #endif /* _ZCOMP_H_ */
 diff --git a/drivers/block/zram/zram_drv.c b/drivers/block/zram/zram_drv.c
-index 30f11e3..d47d1e4 100644
+index 30f11e3..079f372 100644
 --- a/drivers/block/zram/zram_drv.c
 +++ b/drivers/block/zram/zram_drv.c
 @@ -32,6 +32,7 @@
@@ -4283,7 +4392,7 @@ index 30f11e3..d47d1e4 100644
 +	sg_init_table(sg, 1);
 +	sg_set_page(sg, page, size, 0);
 +
-+	zstrm = zcomp_dstrm_get(zram->comps[prio], ZCOMP_DECOMP_BOUNCE);
++	zstrm = zcomp_dstrm_get(zram->comps[prio], ZCOMP_DSTRM_EXCLUSIVE);
 +	ret = zcomp_decompress(zram->comps[prio], zstrm, sg, size,
  			       zstrm->local_copy);
 -	if (!ret)
@@ -4296,7 +4405,7 @@ index 30f11e3..d47d1e4 100644
 +		copy_page(dst, zstrm->local_copy);
 +		kunmap_local(dst);
 +	}
-+	zcomp_dstrm_put(zstrm);
++	zcomp_dstrm_put(zram->comps[prio], zstrm, ZCOMP_DSTRM_EXCLUSIVE);
  	slot_unlock(zram, index);
  
  	return ret;
@@ -4339,7 +4448,7 @@ index 30f11e3..d47d1e4 100644
  				unsigned long index)
  {
 -	struct zcomp_strm *zstrm;
-+	enum zcomp_decomp_mode mode = ZCOMP_DECOMP_BOUNCE;
++	enum zcomp_dstrm_mode mode = ZCOMP_DSTRM_EXCLUSIVE;
 +	struct zcomp_dstrm *zstrm;
 +	struct scatterlist sg[2];
  	unsigned long handle;
@@ -4356,8 +4465,8 @@ index 30f11e3..d47d1e4 100644
 -	src = zs_obj_read_begin(zram->mem_pool, handle, size,
 -				zstrm->local_copy);
 +	zs_obj_read_sg_begin(zram->mem_pool, handle, sg, size);
-+	if (sg_is_last(sg))
-+		mode = ZCOMP_DECOMP_INPLACE;
++	if (zcomp_shared_decomp(zram->comps[prio]))
++		mode = ZCOMP_DSTRM_SHARED;
 +
 +	zstrm = zcomp_dstrm_get(zram->comps[prio], mode);
  	dst = kmap_local_page(page);
@@ -4366,7 +4475,7 @@ index 30f11e3..d47d1e4 100644
  	kunmap_local(dst);
 -	zs_obj_read_end(zram->mem_pool, handle, size, src);
 -	zcomp_stream_put(zstrm);
-+	zcomp_dstrm_put(zstrm);
++	zcomp_dstrm_put(zram->comps[prio], zstrm, mode);
 +	zs_obj_read_sg_end(zram->mem_pool, handle);
  
  	return ret;
@@ -4584,10 +4693,10 @@ index 2cc28d4..b72eda7 100644
  						     BTUSB_WIDEBAND_SPEECH },
  	{ USB_DEVICE(0x13d3, 0x3610), .driver_info = BTUSB_MEDIATEK |
 diff --git a/drivers/cpufreq/intel_pstate.c b/drivers/cpufreq/intel_pstate.c
-index c78dcd6..36f6876 100644
+index 05c0ba0..5702563 100644
 --- a/drivers/cpufreq/intel_pstate.c
 +++ b/drivers/cpufreq/intel_pstate.c
-@@ -3958,6 +3958,8 @@ static int __init intel_pstate_setup(char *str)
+@@ -3990,6 +3990,8 @@ static int __init intel_pstate_setup(char *str)
  
  	if (!strcmp(str, "disable"))
  		no_load = 1;
@@ -4808,7 +4917,7 @@ index 6d9a3e3..51346b8 100644
  	r = amdgpu_discovery_set_gc_ip_blocks(adev);
  	if (r)
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
-index 6927802..a5ae715 100644
+index a5b9451..328b55d 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
 @@ -185,6 +185,7 @@ char *amdgpu_disable_cu;
@@ -4930,7 +5039,7 @@ index 617bc19..55eaf3e 100644
 +
  endmenu
 diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
-index 0c92f9c..53dccc9 100644
+index 9c8a4fc..5cd951c 100644
 --- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
 +++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
 @@ -617,6 +617,8 @@ static int amdgpu_dm_init(struct amdgpu_device *adev)
@@ -4985,7 +5094,7 @@ index 0c92f9c..53dccc9 100644
  	if (amdgpu_dm_create_color_properties(adev))
  		return -ENOMEM;
  #endif
-@@ -4053,9 +4069,12 @@ static void amdgpu_dm_commit_planes(struct drm_atomic_commit *state,
+@@ -4075,9 +4091,12 @@ static void amdgpu_dm_commit_planes(struct drm_atomic_commit *state,
  		}
  
  		if (acrtc_state->stream) {
@@ -4999,7 +5108,7 @@ index 0c92f9c..53dccc9 100644
  		}
  	}
  
-@@ -4625,6 +4644,25 @@ static void amdgpu_dm_commit_streams(struct drm_atomic_commit *state,
+@@ -4747,6 +4766,25 @@ static void amdgpu_dm_commit_streams(struct drm_atomic_commit *state,
  	dc_exit_ips_for_hw_access(dm->dc);
  	WARN_ON(!dc_commit_streams(dm->dc, &params));
  
@@ -5025,7 +5134,7 @@ index 0c92f9c..53dccc9 100644
  	bool frl_stream_found = false;
  
  	for (i = 0; i < params.stream_count; i++) {
-@@ -5009,6 +5047,14 @@ STATIC_IFN_KUNIT void dm_enable_per_frame_crtc_master_sync(struct dc_state *cont
+@@ -5131,6 +5169,14 @@ STATIC_IFN_KUNIT void dm_enable_per_frame_crtc_master_sync(struct dc_state *cont
  		 */
  	}
  
@@ -5080,7 +5189,7 @@ index d55dc06..a4d727e 100644
   *
   * AMD driver supports pre-defined mathematical functions for transferring
 diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c
-index bfcc8ad..321d749 100644
+index e50c1bc..d2a27a6 100644
 --- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c
 +++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c
 @@ -125,6 +125,13 @@ STATIC_IFN_KUNIT int dm_encoder_helper_atomic_check(struct drm_encoder *encoder,
@@ -5097,9 +5206,9 @@ index bfcc8ad..321d749 100644
  		return 0;
  	}
  
-@@ -983,6 +990,11 @@ STATIC_IFN_KUNIT void fill_stream_properties_from_drm_display_mode(
- 
- 	stream->output_color_space = amdgpu_dm_get_output_color_space(timing_out, connector_state);
+@@ -988,6 +995,11 @@ STATIC_IFN_KUNIT void fill_stream_properties_from_drm_display_mode(
+ 	stream->output_color_space = amdgpu_dm_get_output_color_space(timing_out, connector_state,
+ 								      stream->signal);
  	stream->content_type = get_output_content_type(connector_state);
 +
 +	/* DisplayID Type VII pass-through timings. */
@@ -5109,7 +5218,7 @@ index bfcc8ad..321d749 100644
  }
  EXPORT_IF_KUNIT(fill_stream_properties_from_drm_display_mode);
  
-@@ -1463,6 +1475,7 @@ create_stream_for_sink(struct drm_connector *connector,
+@@ -1468,6 +1480,7 @@ create_stream_for_sink(struct drm_connector *connector,
  	struct drm_display_mode mode;
  	struct drm_display_mode saved_mode;
  	struct drm_display_mode *freesync_mode = NULL;
@@ -5117,7 +5226,7 @@ index bfcc8ad..321d749 100644
  	bool native_mode_found = false;
  	bool recalculate_timing = false;
  	bool scale = dm_state->scaling != RMX_OFF;
-@@ -1554,6 +1567,16 @@ create_stream_for_sink(struct drm_connector *connector,
+@@ -1559,6 +1572,16 @@ create_stream_for_sink(struct drm_connector *connector,
  		}
  	}
  
@@ -5134,7 +5243,7 @@ index bfcc8ad..321d749 100644
  	if (recalculate_timing)
  		drm_mode_set_crtcinfo(&saved_mode, 0);
  
-@@ -2007,6 +2030,7 @@ amdgpu_dm_connector_atomic_duplicate_state(struct drm_connector *connector)
+@@ -2012,6 +2035,7 @@ amdgpu_dm_connector_atomic_duplicate_state(struct drm_connector *connector)
  	__drm_atomic_helper_connector_duplicate_state(connector, &new_state->base);
  
  	new_state->freesync_capable = state->freesync_capable;
@@ -5142,7 +5251,7 @@ index bfcc8ad..321d749 100644
  	new_state->abm_level = state->abm_level;
  	new_state->scaling = state->scaling;
  	new_state->underscan_enable = state->underscan_enable;
-@@ -3316,6 +3340,7 @@ void amdgpu_dm_connector_init_helper(struct amdgpu_display_manager *dm,
+@@ -3321,6 +3345,7 @@ void amdgpu_dm_connector_init_helper(struct amdgpu_display_manager *dm,
  
  		if (!aconnector->mst_root) {
  			drm_connector_attach_vrr_capable_property(&aconnector->base);
@@ -5150,15 +5259,7 @@ index bfcc8ad..321d749 100644
  			drm_connector_attach_color_format_property(&aconnector->base,
  								   supported_colorformats);
  		}
-@@ -3867,6 +3892,7 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
- 	struct amdgpu_hdmi_vsdb_info vsdb_info = {0};
- 	const struct edid *edid;
- 	bool freesync_capable = false;
-+	bool hf_vsdb_vrr = false;
- 	enum adaptive_sync_type as_type = ADAPTIVE_SYNC_TYPE_NONE;
- 
- 	if (!connector->state) {
-@@ -3895,6 +3921,15 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
+@@ -3900,6 +3925,15 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
  	if (!adev->dm.freesync_module || !dc_supports_vrr(sink->ctx->dce_version))
  		goto update;
  
@@ -5174,7 +5275,7 @@ index bfcc8ad..321d749 100644
  	/* FIXME: Get rid of drm_edid_raw() */
  	edid = drm_edid_raw(drm_edid);
  
-@@ -3921,7 +3956,9 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
+@@ -3926,7 +3960,9 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
  			amdgpu_dm_connector->as_type = ADAPTIVE_SYNC_TYPE_EDP;
  		}
  
@@ -5185,7 +5286,7 @@ index bfcc8ad..321d749 100644
  		i = parse_hdmi_amd_vsdb(amdgpu_dm_connector, edid, &vsdb_info);
  		if (i >= 0) {
  			amdgpu_dm_connector->vsdb_info = vsdb_info;
-@@ -3937,6 +3974,61 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
+@@ -3942,6 +3978,59 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
  				connector->display_info.monitor_range.max_vfreq = vsdb_info.max_refresh_rate_hz;
  			}
  		}
@@ -5233,10 +5334,8 @@ index bfcc8ad..321d749 100644
 +				}
 +
 +				if (amdgpu_dm_connector->max_vfreq -
-+				    amdgpu_dm_connector->min_vfreq > 10) {
++				    amdgpu_dm_connector->min_vfreq > 10)
 +					freesync_capable = true;
-+					hf_vsdb_vrr = true;
-+				}
 +
 +				connector->display_info.monitor_range.min_vfreq =
 +					amdgpu_dm_connector->min_vfreq;
@@ -5247,23 +5346,17 @@ index bfcc8ad..321d749 100644
  	}
  
  	if (amdgpu_dm_connector->dc_link)
-@@ -3975,8 +4067,13 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
+@@ -3980,17 +4069,12 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
  			amdgpu_dm_connector->min_vfreq;
  	}
  
 -	/* HDMI/PCON without an EDID FreeSync VCP code is not FreeSync-capable. */
 -	if ((sink->sink_signal == SIGNAL_TYPE_HDMI_TYPE_A ||
-+	/*
-+	 * HDMI/PCON without an EDID FreeSync VCP code is not FreeSync-capable,
-+	 * unless the HDMI sink got its VRR range from the HDMI 2.1 HF-VSDB.
-+	 * Such sinks typically lack an AMD VSDB and therefore have no
-+	 * FreeSync VCP code.
-+	 */
-+	if (((sink->sink_signal == SIGNAL_TYPE_HDMI_TYPE_A && !hf_vsdb_vrr) ||
- 	     as_type == FREESYNC_TYPE_PCON_IN_WHITELIST) &&
- 	    !sink->edid_caps.freesync_vcp_code)
- 		freesync_capable = false;
-@@ -3985,7 +4082,8 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
+-	     as_type == FREESYNC_TYPE_PCON_IN_WHITELIST) &&
+-	    !sink->edid_caps.freesync_vcp_code)
+-		freesync_capable = false;
+-
+ 	/* Handle MCCS */
  	if (do_mccs) {
  		dm_helpers_read_mccs_caps(adev->dm.dc->ctx, amdgpu_dm_connector->dc_link, sink);
  
@@ -5273,7 +5366,7 @@ index bfcc8ad..321d749 100644
  			freesync_capable = false;
  
  		if (sink->mccs_caps.freesync_supported && freesync_capable)
-@@ -3993,8 +4091,15 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
+@@ -3998,8 +4082,15 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
  	}
  
  update:
@@ -5290,7 +5383,7 @@ index bfcc8ad..321d749 100644
  
  	if (connector->state && amdgpu_dm_connector->dc_link && !freesync_capable &&
  	    amdgpu_dm_connector->dc_link->replay_settings.config.replay_supported) {
-@@ -4005,4 +4110,7 @@ update:
+@@ -4010,4 +4101,7 @@ update:
  	if (connector->vrr_capable_property)
  		drm_connector_set_vrr_capable_property(connector,
  						       freesync_capable);
@@ -6370,7 +6463,7 @@ index 8141c3a..5c0065c 100644
  	}
  
 diff --git a/drivers/gpu/drm/i915/display/intel_ddi.c b/drivers/gpu/drm/i915/display/intel_ddi.c
-index 8de6e13..e53eee1 100644
+index 61e165e..564c64d 100644
 --- a/drivers/gpu/drm/i915/display/intel_ddi.c
 +++ b/drivers/gpu/drm/i915/display/intel_ddi.c
 @@ -4970,6 +4970,9 @@ static bool intel_ddi_a_force_4_lanes(struct intel_digital_port *dig_port)
@@ -6440,10 +6533,10 @@ index d79b636..28cc65f 100644
  		return false;
  
 diff --git a/drivers/gpu/drm/i915/display/intel_fbdev.c b/drivers/gpu/drm/i915/display/intel_fbdev.c
-index db0e36d..2de4034 100644
+index fb099a8..00c6c37 100644
 --- a/drivers/gpu/drm/i915/display/intel_fbdev.c
 +++ b/drivers/gpu/drm/i915/display/intel_fbdev.c
-@@ -271,9 +271,9 @@ static bool bios_fb_ok(const struct intel_framebuffer *fb,
+@@ -272,9 +272,9 @@ static bool bios_fb_ok(const struct intel_framebuffer *fb,
  	int depth = fb->base.format->depth;
  	int bpp = fb->base.format->cpp[0] * 8;
  
@@ -8242,7 +8335,7 @@ index 27d83b8..7ff9217 100644
  	hid_device_io_stop(hdev);
  	ret = hid_connect(hdev, connect_mask);
 diff --git a/drivers/hid/hid-magicmouse.c b/drivers/hid/hid-magicmouse.c
-index e6d4d49..7914937 100644
+index 0448cb2..e253bad 100644
 --- a/drivers/hid/hid-magicmouse.c
 +++ b/drivers/hid/hid-magicmouse.c
 @@ -60,8 +60,14 @@ MODULE_PARM_DESC(report_undeciphered, "Report undeciphered multi-touch state fie
@@ -12960,7 +13053,7 @@ index 8b924d0..94e776f 100644
  	x86_init.iommu.iommu_init = amd_iommu_init;
  	return;
 diff --git a/drivers/iommu/amd/iommu.c b/drivers/iommu/amd/iommu.c
-index b19496f..a1e80ed 100644
+index b19496f..5c06cb3 100644
 --- a/drivers/iommu/amd/iommu.c
 +++ b/drivers/iommu/amd/iommu.c
 @@ -577,10 +577,17 @@ static inline int pdev_enable_cap_ats(struct pci_dev *pdev)
@@ -13097,7 +13190,7 @@ index b19496f..a1e80ed 100644
  	/* Update data structures */
  	dev_data->domain = domain;
  	spin_lock_irqsave(&domain->lock, flags);
-@@ -2488,68 +2470,294 @@ out:
+@@ -2488,68 +2470,289 @@ out:
  	mutex_unlock(&dev_data->mutex);
  }
  
@@ -13397,37 +13490,33 @@ index b19496f..a1e80ed 100644
  	}
  
 -	iommu_completion_wait(iommu);
-+	return iommu_dev;
-+}
- 
+-
 -	if (FEATURE_NUM_INT_REMAP_SUP_2K(amd_iommu_efr2))
 -		dev_data->max_irqs = MAX_IRQS_PER_TABLE_2K;
 -	else
 -		dev_data->max_irqs = MAX_IRQS_PER_TABLE_512;
++	return iommu_dev;
++}
+ 
+-	if (dev_is_pci(dev))
+-		pci_prepare_ats(to_pci_dev(dev), PAGE_SHIFT);
 +static void amd_iommu_release_device(struct device *dev)
 +{
 +	struct iommu_dev_data *dev_data = dev_iommu_priv_get(dev);
 +	struct amd_iommu *iommu = get_amd_iommu_from_dev_data(dev_data);
  
--	if (dev_is_pci(dev))
--		pci_prepare_ats(to_pci_dev(dev), PAGE_SHIFT);
+-out_err:
+-	return iommu_dev;
 +	if (dev_data->perfopt) {
 +		if (WARN_ON(perfopt_put(iommu)))
 +			dev_err(dev, "IOMMU%d: failed to clear PerfOpt on release\n",
 +				iommu->index);
 +		dev_data->perfopt = false;
 +	}
- 
--out_err:
--	return iommu_dev;
-+	/*
-+	 * We keep dev_data around for unplugged devices and reuse it when the
-+	 * device is re-plugged - not doing so would introduce a ton of races.
-+	 */
  }
  
  static struct iommu_group *amd_iommu_device_group(struct device *dev)
-@@ -2917,6 +3125,19 @@ static int blocked_domain_attach_device(struct iommu_domain *domain,
+@@ -2917,6 +3120,19 @@ static int blocked_domain_attach_device(struct iommu_domain *domain,
  					struct iommu_domain *old)
  {
  	struct iommu_dev_data *dev_data = dev_iommu_priv_get(dev);
@@ -13447,7 +13536,7 @@ index b19496f..a1e80ed 100644
  
  	if (dev_data->domain)
  		detach_device(dev);
-@@ -2985,6 +3206,9 @@ static int amd_iommu_attach_device(struct iommu_domain *dom, struct device *dev,
+@@ -2985,6 +3201,9 @@ static int amd_iommu_attach_device(struct iommu_domain *dom, struct device *dev,
  	struct amd_iommu *iommu = get_amd_iommu_from_dev(dev);
  	int ret;
  
@@ -13457,7 +13546,7 @@ index b19496f..a1e80ed 100644
  	/*
  	 * Skip attach device to domain if new domain is same as
  	 * devices current domain
-@@ -3197,6 +3421,7 @@ const struct iommu_ops amd_iommu_ops = {
+@@ -3197,6 +3416,7 @@ const struct iommu_ops amd_iommu_ops = {
  	.domain_alloc_paging_flags = amd_iommu_domain_alloc_paging_flags,
  	.domain_alloc_sva = amd_iommu_domain_alloc_sva,
  	.probe_device = amd_iommu_probe_device,
@@ -13465,7 +13554,7 @@ index b19496f..a1e80ed 100644
  	.device_group = amd_iommu_device_group,
  	.get_resv_regions = amd_iommu_get_resv_regions,
  	.is_attach_deferred = amd_iommu_is_attach_deferred,
-@@ -3893,8 +4118,11 @@ static int irq_remapping_alloc(struct irq_domain *domain, unsigned int virq,
+@@ -3893,8 +4113,11 @@ static int irq_remapping_alloc(struct irq_domain *domain, unsigned int virq,
  out_free_data:
  	for (i--; i >= 0; i--) {
  		irq_data = irq_domain_get_irq_data(domain, virq + i);
@@ -36950,10 +37039,10 @@ index 0adfa66..5fac5f3 100644
  void page_cache_ra_unbounded(struct readahead_control *,
  		unsigned long nr_to_read, unsigned long lookahead_count);
 diff --git a/include/linux/perf_event.h b/include/linux/perf_event.h
-index 8a98548..4841565 100644
+index 07b9d5a..c77905d 100644
 --- a/include/linux/perf_event.h
 +++ b/include/linux/perf_event.h
-@@ -1638,7 +1638,7 @@ static inline void perf_event_task_migrate(struct task_struct *task)
+@@ -1639,7 +1639,7 @@ static inline void perf_event_task_migrate(struct task_struct *task)
  		task->sched_migrated = 1;
  }
  
@@ -37598,10 +37687,10 @@ index ddd3dbc..a3fc98f 100644
  
  static int __init init_fork_sysctl(void)
 diff --git a/kernel/sched/core.c b/kernel/sched/core.c
-index 645111c..c2e5490 100644
+index 9c518ba..75c91f8 100644
 --- a/kernel/sched/core.c
 +++ b/kernel/sched/core.c
-@@ -673,7 +673,7 @@ void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
+@@ -682,7 +682,7 @@ void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
  
  	/* Matches synchronize_rcu() in __sched_core_enable() */
  	preempt_disable();
@@ -37610,7 +37699,7 @@ index 645111c..c2e5490 100644
  		raw_spin_lock_nested(&rq->__lock, subclass);
  		/* preempt_count *MUST* be > 1 */
  		preempt_enable_no_resched();
-@@ -885,7 +885,7 @@ void update_rq_clock(struct rq *rq)
+@@ -894,7 +894,7 @@ void update_rq_clock(struct rq *rq)
  	scx_rq_clock_update(rq, clock);
  
  	delta = clock - rq->clock;
@@ -37619,7 +37708,7 @@ index 645111c..c2e5490 100644
  		return;
  	rq->clock += delta;
  
-@@ -5102,7 +5102,7 @@ static inline void prepare_task(struct task_struct *next)
+@@ -5111,7 +5111,7 @@ static inline void prepare_task(struct task_struct *next)
  	WRITE_ONCE(next->on_cpu, 1);
  }
  
@@ -37628,7 +37717,7 @@ index 645111c..c2e5490 100644
  {
  	/*
  	 * This must be the very last reference to @prev from this CPU. After
-@@ -5146,7 +5146,7 @@ static void zap_balance_callbacks(struct rq *rq)
+@@ -5155,7 +5155,7 @@ static void zap_balance_callbacks(struct rq *rq)
  	rq->balance_callback = found ? &balance_push_callback : NULL;
  }
  
@@ -37637,7 +37726,7 @@ index 645111c..c2e5490 100644
  {
  	void (*func)(struct rq *rq);
  	struct balance_callback *next;
-@@ -5181,7 +5181,7 @@ struct balance_callback balance_push_callback = {
+@@ -5190,7 +5190,7 @@ struct balance_callback balance_push_callback = {
  	.func = balance_push,
  };
  
@@ -37646,7 +37735,7 @@ index 645111c..c2e5490 100644
  __splice_balance_callbacks(struct rq *rq, bool split)
  {
  	struct balance_callback *head = rq->balance_callback;
-@@ -5255,7 +5255,7 @@ prepare_lock_switch(struct rq *rq, struct task_struct *next, struct rq_flags *rf
+@@ -5264,7 +5264,7 @@ prepare_lock_switch(struct rq *rq, struct task_struct *next, struct rq_flags *rf
  	__acquire(__rq_lockp(this_rq()));
  }
  
@@ -37655,7 +37744,7 @@ index 645111c..c2e5490 100644
  	__releases(__rq_lockp(rq))
  {
  	/*
-@@ -5289,7 +5289,7 @@ static inline void kmap_local_sched_out(void)
+@@ -5298,7 +5298,7 @@ static inline void kmap_local_sched_out(void)
  #endif
  }
  
@@ -37664,7 +37753,7 @@ index 645111c..c2e5490 100644
  {
  #ifdef CONFIG_KMAP_LOCAL
  	if (unlikely(current->kmap_ctrl.idx))
-@@ -5343,7 +5343,7 @@ prepare_task_switch(struct rq *rq, struct task_struct *prev,
+@@ -5352,7 +5352,7 @@ prepare_task_switch(struct rq *rq, struct task_struct *prev,
   * past. 'prev == current' is still correct but we need to recalculate this_rq
   * because prev may have moved to another CPU.
   */
@@ -37673,7 +37762,7 @@ index 645111c..c2e5490 100644
  	__releases(__rq_lockp(this_rq()))
  {
  	struct rq *rq = this_rq();
-@@ -6258,7 +6258,7 @@ pick_next_task(struct rq *rq, struct rq_flags *rf)
+@@ -6268,7 +6268,7 @@ pick_next_task(struct rq *rq, struct rq_flags *rf)
  	struct rq *rq_i;
  	bool need_sync = false;
  
@@ -37682,7 +37771,7 @@ index 645111c..c2e5490 100644
  		return __pick_next_task(rq, rf);
  
  	cpu = cpu_of(rq);
-@@ -7820,7 +7820,7 @@ out_unlock:
+@@ -7839,7 +7839,7 @@ out_unlock:
  #if !defined(CONFIG_PREEMPTION) || defined(CONFIG_PREEMPT_DYNAMIC)
  int __sched __cond_resched(void)
  {
@@ -37692,7 +37781,7 @@ index 645111c..c2e5490 100644
  		return 1;
  	}
 diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
-index d1ea0e5..5088627 100644
+index 2c9dd31..4f6965b 100644
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
 @@ -82,10 +82,19 @@ unsigned int sysctl_sched_tunable_scaling = SCHED_TUNABLESCALING_LOG;
@@ -37715,7 +37804,7 @@ index d1ea0e5..5088627 100644
  
  static int __init setup_sched_thermal_decay_shift(char *str)
  {
-@@ -820,12 +829,6 @@ static u64 ineligible_vruntime(struct cfs_rq *cfs_rq)
+@@ -822,12 +831,6 @@ static u64 ineligible_vruntime(struct cfs_rq *cfs_rq)
  	if (curr && !curr->on_rq)
  		curr = NULL;
  
@@ -37728,7 +37817,7 @@ index d1ea0e5..5088627 100644
  	if (weight) {
  		s64 runtime = cfs_rq->sum_w_vruntime;
  
-@@ -1137,10 +1140,9 @@ static inline void set_protect_slice(struct cfs_rq *cfs_rq, struct sched_entity
+@@ -1139,10 +1142,9 @@ static inline void set_protect_slice(struct cfs_rq *cfs_rq, struct sched_entity
  
  	/* If there are shorter slices than se's one */
  	if (slice != se->slice) {
@@ -37740,7 +37829,7 @@ index d1ea0e5..5088627 100644
  	}
  
  	se->vprot = vprot;
-@@ -1148,10 +1150,19 @@ static inline void set_protect_slice(struct cfs_rq *cfs_rq, struct sched_entity
+@@ -1150,10 +1152,19 @@ static inline void set_protect_slice(struct cfs_rq *cfs_rq, struct sched_entity
  
  static inline void update_protect_slice(struct cfs_rq *cfs_rq, struct sched_entity *se)
  {
@@ -37762,7 +37851,7 @@ index d1ea0e5..5088627 100644
  }
  
  static inline bool protect_slice(struct sched_entity *se)
-@@ -10083,8 +10094,14 @@ static inline bool set_preempt_buddy(struct cfs_rq *cfs_rq, struct sched_entity
+@@ -10085,8 +10096,14 @@ static inline bool set_preempt_buddy(struct cfs_rq *cfs_rq, struct sched_entity
  
  static inline bool set_short_buddy(struct cfs_rq *cfs_rq, struct sched_entity *pse)
  {
@@ -37779,7 +37868,7 @@ index d1ea0e5..5088627 100644
  
  	set_next_buddy(cfs_rq, pse);
  	return true;
-@@ -13833,12 +13850,15 @@ redo:
+@@ -13835,12 +13852,15 @@ redo:
  		 * still unbalanced. ld_moved simply stays zero, so it is
  		 * correctly treated as an imbalance.
  		 */
@@ -37798,10 +37887,10 @@ index d1ea0e5..5088627 100644
  		 * cur_ld_moved - load moved in current iteration
  		 * ld_moved     - cumulative load moved across iterations
 diff --git a/kernel/sched/sched.h b/kernel/sched/sched.h
-index b345f62..f277bb1 100644
+index 80e72b0..8d16b9a 100644
 --- a/kernel/sched/sched.h
 +++ b/kernel/sched/sched.h
-@@ -1483,12 +1483,12 @@ static inline struct cpumask *sched_group_span(struct sched_group *sg);
+@@ -1485,12 +1485,12 @@ static inline struct cpumask *sched_group_span(struct sched_group *sg);
  
  DECLARE_STATIC_KEY_FALSE(__sched_core_enabled);
  
@@ -37816,7 +37905,7 @@ index b345f62..f277bb1 100644
  {
  	return !static_branch_unlikely(&__sched_core_enabled);
  }
-@@ -1497,7 +1497,7 @@ static inline bool sched_core_disabled(void)
+@@ -1499,7 +1499,7 @@ static inline bool sched_core_disabled(void)
   * Be careful with this function; not for general use. The return value isn't
   * stable unless you actually hold a relevant rq->__lock.
   */
@@ -37825,7 +37914,7 @@ index b345f62..f277bb1 100644
  {
  	if (sched_core_enabled(rq))
  		return &rq->core->__lock;
-@@ -1505,7 +1505,7 @@ static inline raw_spinlock_t *rq_lockp(struct rq *rq)
+@@ -1507,7 +1507,7 @@ static inline raw_spinlock_t *rq_lockp(struct rq *rq)
  	return &rq->__lock;
  }
  
@@ -37834,7 +37923,7 @@ index b345f62..f277bb1 100644
  	__returns_ctx_lock(rq_lockp(rq)) /* alias them */
  {
  	if (rq->core_enabled)
-@@ -1627,12 +1627,12 @@ static inline bool sched_core_disabled(void)
+@@ -1629,12 +1629,12 @@ static inline bool sched_core_disabled(void)
  	return true;
  }
  
@@ -37849,7 +37938,7 @@ index b345f62..f277bb1 100644
  	__returns_ctx_lock(rq_lockp(rq)) /* alias them */
  {
  	return &rq->__lock;
-@@ -1692,33 +1692,33 @@ extern void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
+@@ -1694,33 +1694,33 @@ extern void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
  extern bool raw_spin_rq_trylock(struct rq *rq)
  	__cond_acquires(true, __rq_lockp(rq));
  
@@ -37888,7 +37977,7 @@ index b345f62..f277bb1 100644
  	__acquires(__rq_lockp(rq))
  {
  	unsigned long flags;
-@@ -1729,7 +1729,7 @@ static inline unsigned long _raw_spin_rq_lock_irqsave(struct rq *rq)
+@@ -1731,7 +1731,7 @@ static inline unsigned long _raw_spin_rq_lock_irqsave(struct rq *rq)
  	return flags;
  }
  
@@ -37897,7 +37986,7 @@ index b345f62..f277bb1 100644
  	__releases(__rq_lockp(rq))
  {
  	raw_spin_rq_unlock(rq);
-@@ -3162,7 +3162,7 @@ static inline void attach_one_task(struct rq *rq, struct task_struct *p)
+@@ -3164,7 +3164,7 @@ static inline void attach_one_task(struct rq *rq, struct task_struct *p)
  	attach_task(rq, p);
  }
  
@@ -37906,6 +37995,211 @@ index b345f62..f277bb1 100644
  # define SCHED_NR_MIGRATE_BREAK 8
  #else
  # define SCHED_NR_MIGRATE_BREAK 32
+diff --git a/kernel/sched/syscalls.c b/kernel/sched/syscalls.c
+index 51c35a9..1727694 100644
+--- a/kernel/sched/syscalls.c
++++ b/kernel/sched/syscalls.c
+@@ -490,6 +490,38 @@ req_priv:
+ 	return 0;
+ }
+ 
++static bool fair_params_changed(struct task_struct *p,
++				const struct sched_attr *attr)
++{
++	if (attr->sched_nice != task_nice(p))
++		return true;
++
++	/* Keep the full update path for PI-boosted and sched_ext tasks. */
++	if (p->sched_class != &fair_sched_class)
++		return true;
++
++	if (!!attr->sched_runtime != !!p->se.custom_slice)
++		return true;
++
++	if (attr->sched_runtime && attr->sched_runtime != p->se.slice)
++		return true;
++
++	if (!attr->sched_runtime &&
++	    p->se.slice != READ_ONCE(sysctl_sched_base_slice))
++		return true;
++
++#ifdef CONFIG_UCLAMP_TASK
++	/* Equal fair parameters do not rule out an implicit clamp reset. */
++	if ((!p->uclamp_req[UCLAMP_MIN].user_defined &&
++	     p->uclamp_req[UCLAMP_MIN].value != uclamp_none(UCLAMP_MIN)) ||
++	    (!p->uclamp_req[UCLAMP_MAX].user_defined &&
++	     p->uclamp_req[UCLAMP_MAX].value != uclamp_none(UCLAMP_MAX)))
++		return true;
++#endif
++
++	return false;
++}
++
+ int __sched_setscheduler(struct task_struct *p,
+ 			 const struct sched_attr *attr,
+ 			 bool user, bool pi)
+@@ -588,9 +620,7 @@ recheck:
+ 	 * but store a possible modification of reset_on_fork.
+ 	 */
+ 	if (unlikely(policy == p->policy)) {
+-		if (fair_policy(policy) &&
+-		    (attr->sched_nice != task_nice(p) ||
+-		     (attr->sched_runtime != p->se.slice)))
++		if (fair_policy(policy) && fair_params_changed(p, attr))
+ 			goto change;
+ 		if (rt_policy(policy) && attr->sched_priority != p->rt_priority)
+ 			goto change;
+diff --git a/kernel/trace/ftrace.c b/kernel/trace/ftrace.c
+index 164fbc0..8b37b53 100644
+--- a/kernel/trace/ftrace.c
++++ b/kernel/trace/ftrace.c
+@@ -26,6 +26,7 @@
+ #include <linux/uaccess.h>
+ #include <linux/bsearch.h>
+ #include <linux/module.h>
++#include <linux/module_symbol.h>
+ #include <linux/ftrace.h>
+ #include <linux/sysctl.h>
+ #include <linux/slab.h>
+@@ -8010,8 +8011,129 @@ void ftrace_release_mod(struct module *mod)
+ 	}
+ }
+ 
++#ifdef FTRACE_MCOUNT_MAX_OFFSET
++/*
++ * ftrace_module_enable() validates every record with test_for_valid_rec(),
++ * which walks the whole symbol table of a module for each address in it, so a
++ * large module loads in quadratic time.  Search a sorted copy of the symbol
++ * addresses instead, the way get_symbol_pos() searches the kallsyms table.
++ * The array is an accelerator only; records it cannot resolve are tested the
++ * old way, so the verdict does not change.
++ */
++struct ftrace_mod_syms {
++	unsigned int	nr;
++	unsigned long	addr[];	/* sorted, @nr entries */
++};
++
++static int ftrace_mod_syms_cmp(const void *a, const void *b)
++{
++	unsigned long va = *(const unsigned long *)a;
++	unsigned long vb = *(const unsigned long *)b;
++
++	return (va > vb) - (va < vb);
++}
++
++static struct ftrace_mod_syms *ftrace_mod_syms_alloc(struct module *mod)
++{
++	struct mod_kallsyms *kallsyms;
++	struct ftrace_mod_syms *syms;
++	unsigned int i, nr = 0;
++
++	/*
++	 * mod->kallsyms stays valid until do_init_module() replaces it later
++	 * in this thread, so no RCU read-side section is needed.
++	 */
++	kallsyms = rcu_dereference_raw(mod->kallsyms);
++
++	if (!kallsyms || kallsyms->num_symtab < 2)
++		return NULL;
++
++	syms = kvmalloc(struct_size(syms, addr, kallsyms->num_symtab),
++			GFP_KERNEL);
++	if (!syms)
++		return NULL;
++
++	/* The symbols find_kallsyms_symbol() would consider. */
++	for (i = 1; i < kallsyms->num_symtab; i++) {
++		const Elf_Sym *sym = &kallsyms->symtab[i];
++		const char *name = kallsyms->strtab + sym->st_name;
++
++		if (sym->st_shndx == SHN_UNDEF || !*name ||
++		    is_mapping_symbol(name))
++			continue;
++
++		syms->addr[nr++] = kallsyms_symbol_value(sym);
++	}
++	syms->nr = nr;
++
++	if (nr > 1)
++		sort(syms->addr, nr, sizeof(syms->addr[0]), ftrace_mod_syms_cmp,
++		     NULL);
++
++	return syms;
++}
++
++/* The verdict test_for_valid_rec() would give, without walking the table. */
++static bool ftrace_mod_rec_is_valid(struct module *mod,
++				    const struct ftrace_mod_syms *syms,
++				    struct dyn_ftrace *rec)
++{
++	unsigned long base, best;
++	unsigned int lo, hi;
++
++	if (!syms)
++		return test_for_valid_rec(rec) != 0;
++
++	/* A record is in executable memory; anything else kallsyms answers. */
++	if (within_module_mem_type(rec->ip, mod, MOD_TEXT))
++		base = (unsigned long)mod->mem[MOD_TEXT].base;
++	else if (within_module_mem_type(rec->ip, mod, MOD_INIT_TEXT))
++		base = (unsigned long)mod->mem[MOD_INIT_TEXT].base;
++	else
++		return test_for_valid_rec(rec) != 0;
++
++	/* The closest address at or below @rec->ip, if there is one. */
++	best = 0;
++	for (lo = 0, hi = syms->nr; lo < hi; ) {
++		unsigned int mid = lo + (hi - lo) / 2;
++
++		if (syms->addr[mid] <= rec->ip)
++			lo = mid + 1;
++		else
++			hi = mid;
++	}
++	if (lo)
++		best = syms->addr[lo - 1];
++
++	/*
++	 * No symbol, or only ones below @base: let kallsyms_lookup() answer,
++	 * as it also looks in the BPF and ftrace trampoline tables.
++	 */
++	if (best < base)
++		return test_for_valid_rec(rec) != 0;
++
++	return rec->ip - best <= FTRACE_MCOUNT_MAX_OFFSET;
++}
++#else
++struct ftrace_mod_syms;
++
++static inline struct ftrace_mod_syms *ftrace_mod_syms_alloc(struct module *mod)
++{
++	return NULL;
++}
++
++static inline bool ftrace_mod_rec_is_valid(struct module *mod,
++					   const struct ftrace_mod_syms *syms,
++					   struct dyn_ftrace *rec)
++{
++	return test_for_valid_rec(rec) != 0;
++}
++#endif /* FTRACE_MCOUNT_MAX_OFFSET */
++
+ void ftrace_module_enable(struct module *mod)
+ {
++	struct ftrace_mod_syms *syms __free(kvfree) =
++		ftrace_disabled ? NULL : ftrace_mod_syms_alloc(mod);
+ 	struct dyn_ftrace *rec;
+ 	struct ftrace_page *pg;
+ 
+@@ -8050,7 +8172,7 @@ void ftrace_module_enable(struct module *mod)
+ 		cond_resched();
+ 
+ 		/* Weak functions should still be ignored */
+-		if (!test_for_valid_rec(rec)) {
++		if (!ftrace_mod_rec_is_valid(mod, syms, rec)) {
+ 			/* Clear all other flags. Should not be enabled anyway */
+ 			rec->flags = FTRACE_FL_DISABLED;
+ 			continue;
 diff --git a/mm/compaction.c b/mm/compaction.c
 index a049415..d9bb55c 100644
 --- a/mm/compaction.c
@@ -37923,7 +38217,7 @@ index a049415..d9bb55c 100644
  static int __read_mostly sysctl_compact_memory;
  
 diff --git a/mm/huge_memory.c b/mm/huge_memory.c
-index 5f7e332..f9f9a12 100644
+index 020fd8a..1e6eb1e 100644
 --- a/mm/huge_memory.c
 +++ b/mm/huge_memory.c
 @@ -65,7 +65,11 @@ unsigned long transparent_hugepage_flags __read_mostly =
@@ -37939,7 +38233,7 @@ index 5f7e332..f9f9a12 100644
  	(1<<TRANSPARENT_HUGEPAGE_USE_ZERO_PAGE_FLAG);
  
 diff --git a/mm/page_alloc.c b/mm/page_alloc.c
-index 5523208..4baa613 100644
+index 64faef0..ae7caf8 100644
 --- a/mm/page_alloc.c
 +++ b/mm/page_alloc.c
 @@ -275,7 +275,11 @@ const char * const migratetype_names[MIGRATE_TYPES] = {
@@ -38007,10 +38301,10 @@ index 88fd31d..1256a08 100644
  static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
  {
 diff --git a/net/bluetooth/hci_event.c b/net/bluetooth/hci_event.c
-index fd5c185..ab4dc02 100644
+index 6450f8f..14f090d 100644
 --- a/net/bluetooth/hci_event.c
 +++ b/net/bluetooth/hci_event.c
-@@ -6656,6 +6656,13 @@ static void hci_le_adv_report_evt(struct hci_dev *hdev, void *data,
+@@ -6657,6 +6657,13 @@ static void hci_le_adv_report_evt(struct hci_dev *hdev, void *data,
  
  		hci_store_wake_reason(hdev, &info->bdaddr, info->bdaddr_type);
  
@@ -38124,10 +38418,10 @@ index 791e150..4f2c7bc 100644
  	.undo_cwnd = bpf_tcp_ca_undo_cwnd,
  	.sndbuf_expand = bpf_tcp_ca_sndbuf_expand,
 diff --git a/net/ipv4/tcp.c b/net/ipv4/tcp.c
-index 338c30c..698f876 100644
+index de95bc5..f3e37e3 100644
 --- a/net/ipv4/tcp.c
 +++ b/net/ipv4/tcp.c
-@@ -3496,6 +3496,7 @@ int tcp_disconnect(struct sock *sk, int flags)
+@@ -3498,6 +3498,7 @@ int tcp_disconnect(struct sock *sk, int flags)
  	tp->rx_opt.num_sacks = 0;
  	tp->rcv_ooopack = 0;
  	tp->rcv_collapse_credit = 0;
@@ -38135,7 +38429,7 @@ index 338c30c..698f876 100644
  
  
  	/* Clean up fastopen related fields */
-@@ -4281,6 +4282,8 @@ void tcp_get_info(struct sock *sk, struct tcp_info *info)
+@@ -4283,6 +4284,8 @@ void tcp_get_info(struct sock *sk, struct tcp_info *info)
  		info->tcpi_options |= TCPI_OPT_ECN;
  	if (tp->ecn_flags & TCP_ECN_SEEN)
  		info->tcpi_options |= TCPI_OPT_ECN_SEEN;
@@ -41062,7 +41356,7 @@ index c0d6948..b4096d4 100644
  		return false;
  	}
 diff --git a/sound/hda/codecs/realtek/alc269.c b/sound/hda/codecs/realtek/alc269.c
-index c9b75de..45b9bec 100644
+index ae2cfdc..b0216f2 100644
 --- a/sound/hda/codecs/realtek/alc269.c
 +++ b/sound/hda/codecs/realtek/alc269.c
 @@ -3429,6 +3429,11 @@ static void cs35l41_fixup_spi_four(struct hda_codec *codec, const struct hda_fix
@@ -41096,7 +41390,7 @@ index c9b75de..45b9bec 100644
  	[ALC298_FIXUP_SAMSUNG_HEADPHONE_VERY_QUIET] = {
  		.type = HDA_FIXUP_VERBS,
  		.v.verbs = (const struct hda_verb[]) {
-@@ -8150,6 +8160,11 @@ static const struct hda_quirk alc269_fixup_tbl[] = {
+@@ -8151,6 +8161,11 @@ static const struct hda_quirk alc269_fixup_tbl[] = {
  	SND_PCI_QUIRK(0x144d, 0xc876, "Samsung 730QED (NP730QED-KA2US)", ALC256_FIXUP_SAMSUNG_HEADPHONE_VERY_QUIET),
  	SND_PCI_QUIRK(0x144d, 0xca03, "Samsung Galaxy Book2 Pro 360 (NP930QED)", ALC298_FIXUP_SAMSUNG_AMP),
  	SND_PCI_QUIRK(0x144d, 0xca06, "Samsung Galaxy Book3 360 (NP730QFG)", ALC298_FIXUP_SAMSUNG_HEADPHONE_VERY_QUIET),
@@ -41108,16 +41402,7 @@ index c9b75de..45b9bec 100644
  	SND_PCI_QUIRK(0x144d, 0xc868, "Samsung Galaxy Book2 Pro (NP930XED)", ALC298_FIXUP_SAMSUNG_AMP),
  	SND_PCI_QUIRK(0x144d, 0xc870, "Samsung Galaxy Book2 Pro (NP950XED)", ALC298_FIXUP_SAMSUNG_AMP_V2_2_AMPS),
  	SND_PCI_QUIRK(0x144d, 0xc872, "Samsung Galaxy Book2 Pro (NP950XEE)", ALC298_FIXUP_SAMSUNG_AMP_V2_2_AMPS),
-@@ -8345,6 +8360,8 @@ static const struct hda_quirk alc269_fixup_tbl[] = {
- 	SND_PCI_QUIRK(0x17aa, 0x3827, "Ideapad S740", ALC285_FIXUP_IDEAPAD_S740_COEF),
- 	SND_PCI_QUIRK(0x17aa, 0x3834, "Lenovo IdeaPad Slim 9i 14ITL5", ALC287_FIXUP_YOGA7_14ITL_SPEAKERS),
- 	SND_PCI_QUIRK(0x17aa, 0x383d, "Legion Y9000X 2019", ALC285_FIXUP_LEGION_Y9000X_SPEAKERS),
-+	/* Legion 16IRX9H shares PCI SSID 17aa:3842 with Thinkpad X G2 below */
-+	HDA_CODEC_QUIRK(0x17aa, 0x38cd, "Lenovo Legion 16IRX9H", ALC287_FIXUP_TAS2781_I2C),
- 	SND_PCI_QUIRK(0x17aa, 0x3842, "ThinkBook X G2 IAH", ALC287_FIXUP_MG_RTKC_CSAMP_CS35L41_I2C_4_THINKPAD),
- 	SND_PCI_QUIRK(0x17aa, 0x3843, "Lenovo Yoga 9i / Yoga Book 9i", ALC287_FIXUP_LENOVO_YOGA_BOOK_9I),
- 	/* Yoga Pro 7 14IMH9 shares PCI SSID 17aa:3847 with Legion 7 16ACHG6;
-@@ -8750,6 +8767,7 @@ static const struct hda_model_fixup alc269_fixup_models[] = {
+@@ -8754,6 +8769,7 @@ static const struct hda_model_fixup alc269_fixup_models[] = {
  	{.id = ALC298_FIXUP_SAMSUNG_AMP, .name = "alc298-samsung-amp"},
  	{.id = ALC298_FIXUP_SAMSUNG_AMP_V2_2_AMPS, .name = "alc298-samsung-amp-v2-2-amps"},
  	{.id = ALC298_FIXUP_SAMSUNG_AMP_V2_4_AMPS, .name = "alc298-samsung-amp-v2-4-amps"},
