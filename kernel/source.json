@@ -1,12 +1,12 @@
 {
-  "version": "7.3.8",
+  "version": "7.3.9",
   "kernelOrg": {
-    "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.8.tar.xz",
-    "hash": "sha256-kuEY837JlxuyD5EUTMWQf6xK94mfYBCWgc4kYuDiLuw="
+    "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.9.tar.xz",
+    "hash": "sha256-C042r/po3P6F/uRXXhdgBg+/XUexeU1j+VCcGl3MNK4="
   },
   "cachyos": {
-    "tag": "cachyos-7.3.8-1",
-    "url": "https://github.com/CachyOS/linux/releases/download/cachyos-7.3.8-1/cachyos-7.3.8-1.tar.gz",
-    "hash": "sha256-ThROwOlDIqUKL7jWj+vvjdPJQO7l7iJQ4uT4O8/PE40="
+    "tag": "cachyos-7.3.9-1",
+    "url": "https://github.com/CachyOS/linux/releases/download/cachyos-7.3.9-1/cachyos-7.3.9-1.tar.gz",
+    "hash": "sha256-81QtZ2kfCnE6tnetr67DOY3q/NLQ1sbF3lpYfhsKxMg="
   }
 }
