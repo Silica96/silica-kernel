@@ -1,14 +1,11 @@
-## CachyOS Linux 7.3.9-1
+## CachyOS Linux 7.3.10-1
 
-Based on Linux 7.3.9
-Previous release: `cachyos-7.3.8-1`
+Based on Linux 7.3.10
+Previous release: `cachyos-7.3.9-1`
 
-### Changes since `cachyos-7.3.8-1`
+### Changes since `cachyos-7.3.9-1`
 
-- Rebased to upstream: `7.3.8` → `7.3.9`
-- Updated branch: **7.3/fixes**
-    - `+` Revert "drm/amd/pm: Fix SMU messages after system resume for smu 11.0.x"
-    - `+` xarray: initialise the offset of a new root node
+- Rebased to upstream: `7.3.9` → `7.3.10`
 
 ### Applied branches
 

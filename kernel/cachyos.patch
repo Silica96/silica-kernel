@@ -1,5 +1,5 @@
 diff --git a/Documentation/admin-guide/kernel-parameters.txt b/Documentation/admin-guide/kernel-parameters.txt
-index b92d84e..5c1c7e2 100644
+index 6a72d63..6d2f290 100644
 --- a/Documentation/admin-guide/kernel-parameters.txt
 +++ b/Documentation/admin-guide/kernel-parameters.txt
 @@ -2525,6 +2525,9 @@ Kernel parameters
@@ -52,7 +52,7 @@ index 782389b..0350851 100644
  F:	drivers/nvmem/apple-efuses.c
  F:	drivers/nvmem/apple-spmi-nvmem.c
 diff --git a/Makefile b/Makefile
-index 28af20d..1c68558 100644
+index ffe0993..8b17c92 100644
 --- a/Makefile
 +++ b/Makefile
 @@ -934,11 +934,20 @@ KBUILD_CFLAGS	+= -fno-delete-null-pointer-checks
@@ -192,7 +192,7 @@ index 6e7a366..298f4ad 100644
  	bool "Generic x86 support"
  	depends on X86_32
 diff --git a/arch/x86/Makefile b/arch/x86/Makefile
-index 01c8488..28fd41b 100644
+index c1cdfda..fc80a49 100644
 --- a/arch/x86/Makefile
 +++ b/arch/x86/Makefile
 @@ -168,10 +168,22 @@ ifdef CONFIG_X86_NATIVE_CPU
@@ -2942,10 +2942,10 @@ index 4189516..e700075 100644
  	if (dmi_id)
  		quirks = (unsigned long)dmi_id->driver_data;
 diff --git a/drivers/ata/ahci.c b/drivers/ata/ahci.c
-index fdce365..4a3edab 100644
+index f54953c..9e338ba 100644
 --- a/drivers/ata/ahci.c
 +++ b/drivers/ata/ahci.c
-@@ -2650,7 +2650,7 @@ static irqreturn_t ahci_mv_irq_handler(int irq, void *dev_instance)
+@@ -2632,7 +2632,7 @@ static irqreturn_t ahci_mv_irq_handler(int irq, void *dev_instance)
  	return IRQ_RETVAL(rc);
  }
  
@@ -2954,7 +2954,7 @@ index fdce365..4a3edab 100644
  		struct ahci_host_priv *hpriv)
  {
  	int i;
-@@ -2663,7 +2663,7 @@ static void ahci_remap_check(struct pci_dev *pdev, int bar,
+@@ -2645,7 +2645,7 @@ static void ahci_remap_check(struct pci_dev *pdev, int bar,
  	    pci_resource_len(pdev, bar) < SZ_512K ||
  	    bar != AHCI_PCI_BAR_STANDARD ||
  	    !(readl(hpriv->mmio + AHCI_VSCAP) & 1))
@@ -2963,7 +2963,7 @@ index fdce365..4a3edab 100644
  
  	cap = readq(hpriv->mmio + AHCI_REMAP_CAP);
  	for (i = 0; i < AHCI_MAX_REMAP; i++) {
-@@ -2678,18 +2678,11 @@ static void ahci_remap_check(struct pci_dev *pdev, int bar,
+@@ -2660,18 +2660,11 @@ static void ahci_remap_check(struct pci_dev *pdev, int bar,
  	}
  
  	if (!hpriv->remapped_nvme)
@@ -2986,7 +2986,7 @@ index fdce365..4a3edab 100644
  }
  
  static int ahci_get_irq_vector(struct ata_host *host, int port)
-@@ -2979,7 +2972,9 @@ static int ahci_init_one(struct pci_dev *pdev, const struct pci_device_id *ent)
+@@ -2961,7 +2954,9 @@ static int ahci_init_one(struct pci_dev *pdev, const struct pci_device_id *ent)
  		return rc;
  
  	/* detect remapped nvme devices */
@@ -4745,7 +4745,7 @@ index b0952d0..8c7a942 100644
  
  	/* Binary search to find index of first SMC key bigger or equal to key */
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu.h b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
-index a63404a..45624e5 100644
+index 15f2b2d..6d82627 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
 @@ -156,6 +156,7 @@ struct amdgpu_watchdog_timer {
@@ -4757,7 +4757,7 @@ index a63404a..45624e5 100644
  extern int amdgpu_vis_vram_limit;
  extern int amdgpu_gart_size;
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
-index 948886f..bbdbc66 100644
+index 499597d..cb6cc77 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_device.c
 @@ -33,6 +33,7 @@
@@ -4768,8 +4768,8 @@ index 948886f..bbdbc66 100644
  #include <linux/pci.h>
  #include <linux/pci-p2pdma.h>
  #include <linux/apple-gmux.h>
-@@ -3756,6 +3757,28 @@ amdgpu_device_should_register_switcheroo(struct amdgpu_device *adev, bool px)
- 		       apple_gmux_detect(NULL, NULL)));
+@@ -3771,6 +3772,28 @@ amdgpu_device_should_register_switcheroo(struct amdgpu_device *adev, bool px)
+ 		(px || apple_gmux_detect(NULL, NULL));
  }
  
 +static inline bool amdgpu_device_identity(struct amdgpu_device *adev)
@@ -4797,7 +4797,7 @@ index 948886f..bbdbc66 100644
  /**
   * amdgpu_device_init - initialize the driver
   *
-@@ -3963,6 +3986,16 @@ int amdgpu_device_init(struct amdgpu_device *adev,
+@@ -3978,6 +4001,16 @@ int amdgpu_device_init(struct amdgpu_device *adev,
  	if (r)
  		return r;
  
@@ -4814,7 +4814,7 @@ index 948886f..bbdbc66 100644
  	/*
  	 * No need to remove conflicting FBs for non-display class devices.
  	 * This prevents the sysfb from being freed accidently.
-@@ -4335,6 +4368,9 @@ void amdgpu_device_fini_hw(struct amdgpu_device *adev)
+@@ -4350,6 +4383,9 @@ void amdgpu_device_fini_hw(struct amdgpu_device *adev)
  
  	amdgpu_gart_dummy_page_fini(adev);
  
@@ -4824,7 +4824,7 @@ index 948886f..bbdbc66 100644
  	if (pci_dev_is_disconnected(adev->pdev))
  		amdgpu_device_unmap_mmio(adev);
  
-@@ -4698,6 +4734,20 @@ int amdgpu_device_resume(struct drm_device *dev, bool notify_clients)
+@@ -4742,6 +4778,20 @@ int amdgpu_device_resume(struct drm_device *dev, bool notify_clients)
  	if (dev->switch_power_state == DRM_SWITCH_POWER_OFF)
  		return 0;
  
@@ -4908,7 +4908,7 @@ index 6d9a3e3..51346b8 100644
  	r = amdgpu_discovery_set_gc_ip_blocks(adev);
  	if (r)
 diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
-index a5b9451..cb30bdb 100644
+index 3deecb7..101fe2a 100644
 --- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
 +++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
 @@ -185,6 +185,7 @@ char *amdgpu_disable_cu;
@@ -4963,7 +4963,7 @@ index 617bc19..55eaf3e 100644
 +
  endmenu
 diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
-index 9c8a4fc..5cd951c 100644
+index 3ca3af4..cd1421a 100644
 --- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
 +++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
 @@ -617,6 +617,8 @@ static int amdgpu_dm_init(struct amdgpu_device *adev)
@@ -5018,7 +5018,7 @@ index 9c8a4fc..5cd951c 100644
  	if (amdgpu_dm_create_color_properties(adev))
  		return -ENOMEM;
  #endif
-@@ -4075,9 +4091,12 @@ static void amdgpu_dm_commit_planes(struct drm_atomic_commit *state,
+@@ -4078,9 +4094,12 @@ static void amdgpu_dm_commit_planes(struct drm_atomic_commit *state,
  		}
  
  		if (acrtc_state->stream) {
@@ -5032,7 +5032,7 @@ index 9c8a4fc..5cd951c 100644
  		}
  	}
  
-@@ -4747,6 +4766,25 @@ static void amdgpu_dm_commit_streams(struct drm_atomic_commit *state,
+@@ -4750,6 +4769,25 @@ static void amdgpu_dm_commit_streams(struct drm_atomic_commit *state,
  	dc_exit_ips_for_hw_access(dm->dc);
  	WARN_ON(!dc_commit_streams(dm->dc, &params));
  
@@ -5058,7 +5058,7 @@ index 9c8a4fc..5cd951c 100644
  	bool frl_stream_found = false;
  
  	for (i = 0; i < params.stream_count; i++) {
-@@ -5131,6 +5169,14 @@ STATIC_IFN_KUNIT void dm_enable_per_frame_crtc_master_sync(struct dc_state *cont
+@@ -5134,6 +5172,14 @@ STATIC_IFN_KUNIT void dm_enable_per_frame_crtc_master_sync(struct dc_state *cont
  		 */
  	}
  
@@ -5545,7 +5545,7 @@ index 2599667..8657dd9 100644
  EXPORT_IF_KUNIT(retrieve_dmi_info);
  
 diff --git a/drivers/gpu/drm/amd/display/dc/core/dc_resource.c b/drivers/gpu/drm/amd/display/dc/core/dc_resource.c
-index 7fc0fac..125e154 100644
+index 2c2da00..eb73315 100644
 --- a/drivers/gpu/drm/amd/display/dc/core/dc_resource.c
 +++ b/drivers/gpu/drm/amd/display/dc/core/dc_resource.c
 @@ -689,6 +689,14 @@ bool resource_are_streams_timing_synchronizable(
@@ -5644,10 +5644,10 @@ index a2322e8..711257e 100644
  
  	DC_SYNC_INFO("Waiting for trigger\n");
 diff --git a/drivers/gpu/drm/amd/display/dc/link/link_detection.c b/drivers/gpu/drm/amd/display/dc/link/link_detection.c
-index 22ad6a7..f254f2d 100644
+index 24f9ecd..425f712 100644
 --- a/drivers/gpu/drm/amd/display/dc/link/link_detection.c
 +++ b/drivers/gpu/drm/amd/display/dc/link/link_detection.c
-@@ -1203,7 +1203,10 @@ static bool detect_link_and_local_sink(struct dc_link *link,
+@@ -1208,7 +1208,10 @@ static bool detect_link_and_local_sink(struct dc_link *link,
  				if (!link->dpcd_caps.set_power_state_capable_edp)
  					link->wa_flags.dp_keep_receiver_powered = true;
  			}
@@ -5829,7 +5829,7 @@ index d2dfa2b..becf908 100644
  	    feature->feature_num < SMU_FEATURE_NUM_DEFAULT) {
  		ret = -EINVAL;
 diff --git a/drivers/gpu/drm/drm_atomic_uapi.c b/drivers/gpu/drm/drm_atomic_uapi.c
-index 68d59e1..6ca4b36 100644
+index 5f5fedd..59b84d4 100644
 --- a/drivers/gpu/drm/drm_atomic_uapi.c
 +++ b/drivers/gpu/drm/drm_atomic_uapi.c
 @@ -420,6 +420,8 @@ static int drm_atomic_crtc_set_property(struct drm_crtc *crtc,
@@ -6020,7 +6020,7 @@ index ef7e6c9..4b87fcd 100644
  
  /*
 diff --git a/drivers/gpu/drm/drm_edid.c b/drivers/gpu/drm/drm_edid.c
-index 07970e5..a0db990 100644
+index 85d1b4e..7295fa3 100644
 --- a/drivers/gpu/drm/drm_edid.c
 +++ b/drivers/gpu/drm/drm_edid.c
 @@ -45,6 +45,7 @@
@@ -6242,30 +6242,31 @@ index 07970e5..a0db990 100644
  
  static struct drm_display_mode *drm_mode_displayid_detailed(struct drm_device *dev,
 -							    const struct displayid_detailed_timings_1 *timings,
--							    bool type_7)
+-							    bool type_7, int block_rev)
 +							    const struct displayid_block *block,
 +							    const struct displayid_detailed_timings_1 *timings)
  {
  	struct drm_display_mode *mode;
  	unsigned int pixel_clock = (timings->pixel_clock[0] |
-@@ -6925,11 +6992,16 @@ static struct drm_display_mode *drm_mode_displayid_detailed(struct drm_device *d
+@@ -6925,11 +6992,17 @@ static struct drm_display_mode *drm_mode_displayid_detailed(struct drm_device *d
  	unsigned int vsync_width = le16_to_cpu(timings->vsw) + 1;
  	bool hsync_positive = le16_to_cpu(timings->hsync) & (1 << 15);
  	bool vsync_positive = le16_to_cpu(timings->vsync) & (1 << 15);
 +	bool type_7 = block->tag == DATA_BLOCK_2_TYPE_7_DETAILED_TIMING;
++	int block_rev = FIELD_GET(DISPLAYID_BLOCK_REV, block->rev);
  
  	mode = drm_mode_create(dev);
  	if (!mode)
  		return NULL;
  
-+	if (type_7 && FIELD_GET(DISPLAYID_BLOCK_REV, block->rev) >= 1)
++	if (type_7 && block_rev >= 1)
 +		mode->dsc_passthrough_timings_support =
 +			block->rev & DISPLAYID_BLOCK_PASSTHROUGH_TIMINGS_SUPPORT;
 +
  	/* resolution is kHz for type VII, and 10 kHz for type I */
  	mode->clock = type_7 ? pixel_clock : pixel_clock * 10;
  	mode->hdisplay = hactive;
-@@ -6962,7 +7034,6 @@ static int add_displayid_detailed_1_modes(struct drm_connector *connector,
+@@ -6963,7 +7036,6 @@ static int add_displayid_detailed_1_modes(struct drm_connector *connector,
  	int num_timings;
  	struct drm_display_mode *newmode;
  	int num_modes = 0;
@@ -6273,16 +6274,17 @@ index 07970e5..a0db990 100644
  	/* blocks must be multiple of 20 bytes length */
  	if (block->num_bytes % 20)
  		return 0;
-@@ -6971,7 +7042,7 @@ static int add_displayid_detailed_1_modes(struct drm_connector *connector,
+@@ -6972,8 +7044,7 @@ static int add_displayid_detailed_1_modes(struct drm_connector *connector,
  	for (i = 0; i < num_timings; i++) {
  		struct displayid_detailed_timings_1 *timings = &det->timings[i];
  
--		newmode = drm_mode_displayid_detailed(connector->dev, timings, type_7);
+-		newmode = drm_mode_displayid_detailed(connector->dev, timings, type_7,
+-						      block->rev & 0x7);
 +		newmode = drm_mode_displayid_detailed(connector->dev, block, timings);
  		if (!newmode)
  			continue;
  
-@@ -7018,7 +7089,8 @@ static int add_displayid_formula_modes(struct drm_connector *connector,
+@@ -7020,7 +7091,8 @@ static int add_displayid_formula_modes(struct drm_connector *connector,
  	struct drm_display_mode *newmode;
  	int num_modes = 0;
  	bool type_10 = block->tag == DATA_BLOCK_2_TYPE_10_FORMULA_TIMING;
@@ -6342,7 +6344,7 @@ index 61e165e..564c64d 100644
  	 *                     supported configuration
  	 */
 diff --git a/drivers/gpu/drm/i915/display/intel_dp.c b/drivers/gpu/drm/i915/display/intel_dp.c
-index d79b636..28cc65f 100644
+index aa425a8..79aa512 100644
 --- a/drivers/gpu/drm/i915/display/intel_dp.c
 +++ b/drivers/gpu/drm/i915/display/intel_dp.c
 @@ -4785,6 +4785,38 @@ intel_edp_set_sink_rates(struct intel_dp *intel_dp)
@@ -6414,7 +6416,7 @@ index fb099a8..00c6c37 100644
  		return false;
  	}
 diff --git a/drivers/gpu/drm/i915/display/intel_quirks.c b/drivers/gpu/drm/i915/display/intel_quirks.c
-index 96eb9a4..07150de 100644
+index ec3a79c..c7fb003 100644
 --- a/drivers/gpu/drm/i915/display/intel_quirks.c
 +++ b/drivers/gpu/drm/i915/display/intel_quirks.c
 @@ -66,6 +66,18 @@ static void quirk_increase_ddi_disabled_time(struct intel_display *display)
@@ -6436,10 +6438,10 @@ index 96eb9a4..07150de 100644
  static void quirk_no_pps_backlight_power_hook(struct intel_display *display)
  {
  	intel_set_quirk(display, QUIRK_NO_PPS_BACKLIGHT_POWER_HOOK);
-@@ -270,6 +282,9 @@ static struct intel_quirk intel_quirks[] = {
+@@ -284,6 +296,9 @@ static struct intel_quirk intel_quirks[] = {
  
- 	/* Xiaomi Book Pro 14 2026 */
- 	{ 0xb081, 0x1d72, 0x2424, quirk_disable_psr2 },
+ 	/* ASUS ROG Strix SCAR 18 G835LXG */
+ 	{ 0x7d67, 0x1043, 0x3b29, quirk_allow_edp_joiner },
 +
 +	/* Apple MacBookPro15,1 */
 +	{ 0x3e9b, 0x106b, 0x0176, quirk_ddi_a_force_4_lanes },
@@ -6447,13 +6449,13 @@ index 96eb9a4..07150de 100644
  
  static const struct intel_dpcd_quirk intel_dpcd_quirks[] = {
 diff --git a/drivers/gpu/drm/i915/display/intel_quirks.h b/drivers/gpu/drm/i915/display/intel_quirks.h
-index 4996419..52df2d7 100644
+index c64d0fc..808ed26 100644
 --- a/drivers/gpu/drm/i915/display/intel_quirks.h
 +++ b/drivers/gpu/drm/i915/display/intel_quirks.h
-@@ -24,6 +24,7 @@ enum intel_quirk_id {
- 	QUIRK_DISABLE_EDP_PANEL_REPLAY,
+@@ -25,6 +25,7 @@ enum intel_quirk_id {
  	QUIRK_DISABLE_PSR2,
  	QUIRK_ENABLE_DPCD_BACKLIGHT,
+ 	QUIRK_ALLOW_EDP_JOINER,
 +	QUIRK_DDI_A_FORCE_4_LANES,
  };
  
@@ -10609,7 +10611,7 @@ index 0000000..9abecd1
 +
 +#endif /* SPI_HID_APPLE_H */
 diff --git a/drivers/hwmon/Kconfig b/drivers/hwmon/Kconfig
-index fecff86..8cab55f 100644
+index bf6796d..7357f76 100644
 --- a/drivers/hwmon/Kconfig
 +++ b/drivers/hwmon/Kconfig
 @@ -1221,13 +1221,12 @@ config SENSORS_LTQ_CPUTEMP
@@ -11958,10 +11960,10 @@ index 37d1309..dffeec6 100644
  	{ "ELAN0678", 0 },
  	{ "ELAN06FA", 0 },
 diff --git a/drivers/iio/accel/Kconfig b/drivers/iio/accel/Kconfig
-index 7b5c1ce..a642dd4 100644
+index cbd297c..1e2a3c9 100644
 --- a/drivers/iio/accel/Kconfig
 +++ b/drivers/iio/accel/Kconfig
-@@ -533,6 +533,16 @@ config KXCJK1013
+@@ -535,6 +535,16 @@ config KXCJK1013
  	  To compile this driver as a module, choose M here: the module will
  	  be called kxcjk-1013.
  
@@ -19000,7 +19002,7 @@ index 0000000..62b9b9c
 +MODULE_AUTHOR("Daniel Drake <drake@endlessm.com>");
 +MODULE_LICENSE("GPL v2");
 diff --git a/drivers/pci/quirks.c b/drivers/pci/quirks.c
-index 50fcb66..212c408 100644
+index 96552a5..78298a0 100644
 --- a/drivers/pci/quirks.c
 +++ b/drivers/pci/quirks.c
 @@ -3782,6 +3782,109 @@ static void quirk_no_bus_reset(struct pci_dev *dev)
@@ -36904,10 +36906,10 @@ index 0adfa66..5fac5f3 100644
  void page_cache_ra_unbounded(struct readahead_control *,
  		unsigned long nr_to_read, unsigned long lookahead_count);
 diff --git a/include/linux/perf_event.h b/include/linux/perf_event.h
-index 07b9d5a..c77905d 100644
+index 051679f..9e50604 100644
 --- a/include/linux/perf_event.h
 +++ b/include/linux/perf_event.h
-@@ -1639,7 +1639,7 @@ static inline void perf_event_task_migrate(struct task_struct *task)
+@@ -1641,7 +1641,7 @@ static inline void perf_event_task_migrate(struct task_struct *task)
  		task->sched_migrated = 1;
  }
  
@@ -37148,10 +37150,10 @@ index 562e120..28cb1df 100644
  
  #define ICSK_TIME_RETRANS	1	/* Retransmit timer */
 diff --git a/include/net/tcp.h b/include/net/tcp.h
-index 05d02e1..245ed63 100644
+index 4a1d3fe..89901cc 100644
 --- a/include/net/tcp.h
 +++ b/include/net/tcp.h
-@@ -428,6 +428,8 @@ static inline void tcp_dec_quickack_mode(struct sock *sk)
+@@ -435,6 +435,8 @@ static inline void tcp_dec_quickack_mode(struct sock *sk)
  #define	TCP_ECN_DEMAND_CWR	BIT(2)
  #define	TCP_ECN_SEEN		BIT(3)
  #define	TCP_ECN_MODE_ACCECN	BIT(4)
@@ -37160,7 +37162,7 @@ index 05d02e1..245ed63 100644
  
  #define	TCP_ECN_DISABLED	0
  #define	TCP_ECN_MODE_PENDING	(TCP_ECN_MODE_RFC3168 | TCP_ECN_MODE_ACCECN)
-@@ -897,6 +899,15 @@ static inline unsigned long tcp_reqsk_timeout(struct request_sock *req)
+@@ -906,6 +908,15 @@ static inline unsigned long tcp_reqsk_timeout(struct request_sock *req)
  
  u32 tcp_delack_max(const struct sock *sk);
  
@@ -37176,7 +37178,7 @@ index 05d02e1..245ed63 100644
  /* Compute the actual rto_min value */
  static inline u32 tcp_rto_min(const struct sock *sk)
  {
-@@ -1034,6 +1045,11 @@ static inline u32 tcp_stamp_us_delta(u64 t1, u64 t0)
+@@ -1044,6 +1055,11 @@ static inline u32 tcp_stamp_us_delta(u64 t1, u64 t0)
  	return max_t(s64, t1 - t0, 0);
  }
  
@@ -37188,7 +37190,7 @@ index 05d02e1..245ed63 100644
  /* provide the departure time in us unit */
  static inline u64 tcp_skb_timestamp_us(const struct sk_buff *skb)
  {
-@@ -1147,9 +1163,14 @@ struct tcp_skb_cb {
+@@ -1157,9 +1173,14 @@ struct tcp_skb_cb {
  			/* pkts S/ACKed so far upon tx of skb, incl retrans: */
  			__u32 delivered;
  			/* start of send pipeline phase */
@@ -37205,7 +37207,7 @@ index 05d02e1..245ed63 100644
  		} tx;   /* only used for outgoing skbs */
  		union {
  			struct inet_skb_parm	h4;
-@@ -1260,6 +1281,7 @@ enum tcp_ca_event {
+@@ -1270,6 +1291,7 @@ enum tcp_ca_event {
  	CA_EVENT_LOSS,		/* loss timeout */
  	CA_EVENT_ECN_NO_CE,	/* ECT set, but not CE marked */
  	CA_EVENT_ECN_IS_CE,	/* received CE marked IP packet */
@@ -37213,7 +37215,7 @@ index 05d02e1..245ed63 100644
  };
  
  /* Information about inbound ACK, passed to cong_ops->in_ack_event() */
-@@ -1288,9 +1310,11 @@ enum tcp_ca_ack_event_flags {
+@@ -1298,9 +1320,11 @@ enum tcp_ca_ack_event_flags {
  #define TCP_CONG_ECT_1_NEGOTIATION	BIT(3)
  /* Cannot fallback to RFC3168 during AccECN negotiation */
  #define TCP_CONG_NO_FALLBACK_RFC3168	BIT(4)
@@ -37226,7 +37228,7 @@ index 05d02e1..245ed63 100644
  
  union tcp_cc_info;
  
-@@ -1310,10 +1334,13 @@ struct ack_sample {
+@@ -1320,10 +1344,13 @@ struct ack_sample {
   */
  struct rate_sample {
  	u64  prior_mstamp; /* starting timestamp for interval */
@@ -37241,7 +37243,7 @@ index 05d02e1..245ed63 100644
  	long interval_us;	/* time for tp->delivered to incr "delivered" */
  	u32 snd_interval_us;	/* snd interval for delivered packets */
  	u32 rcv_interval_us;	/* rcv interval for delivered packets */
-@@ -1324,7 +1351,9 @@ struct rate_sample {
+@@ -1334,7 +1361,9 @@ struct rate_sample {
  	u32  last_end_seq;	/* end_seq of most recently ACKed packet */
  	bool is_app_limited;	/* is sample from packet with bubble in pipe? */
  	bool is_retrans;	/* is sample from retransmission? */
@@ -37251,7 +37253,7 @@ index 05d02e1..245ed63 100644
  };
  
  struct tcp_congestion_ops {
-@@ -1366,8 +1395,11 @@ struct tcp_congestion_ops {
+@@ -1376,8 +1405,11 @@ struct tcp_congestion_ops {
  	/* hook for packet ack accounting (optional) */
  	void (*pkts_acked)(struct sock *sk, const struct ack_sample *sample);
  
@@ -37265,7 +37267,7 @@ index 05d02e1..245ed63 100644
  
  	/* new value of cwnd after loss (required) */
  	u32  (*undo_cwnd)(struct sock *sk);
-@@ -1427,6 +1459,14 @@ static inline char *tcp_ca_get_name_by_key(u32 key, char *buffer)
+@@ -1437,6 +1469,14 @@ static inline char *tcp_ca_get_name_by_key(u32 key, char *buffer)
  }
  #endif
  
@@ -37280,7 +37282,7 @@ index 05d02e1..245ed63 100644
  static inline bool tcp_ca_needs_ecn(const struct sock *sk)
  {
  	const struct inet_connection_sock *icsk = inet_csk(sk);
-@@ -1477,6 +1517,21 @@ static inline bool tcp_skb_sent_after(u64 t1, u64 t2, u32 seq1, u32 seq2)
+@@ -1487,6 +1527,21 @@ static inline bool tcp_skb_sent_after(u64 t1, u64 t2, u32 seq1, u32 seq2)
  	return t1 > t2 || (t1 == t2 && after(seq1, seq2));
  }
  
@@ -37302,7 +37304,7 @@ index 05d02e1..245ed63 100644
  /* These functions determine how the current flow behaves in respect of SACK
   * handling. SACK is negotiated with the peer, and therefore it can vary
   * between different flows.
-@@ -2677,7 +2732,7 @@ struct tcp_plb_state {
+@@ -2693,7 +2748,7 @@ struct tcp_plb_state {
  	u8	consec_cong_rounds:5, /* consecutive congested rounds */
  		unused:3;
  	u32	pause_until; /* jiffies32 when PLB can resume rerouting */
@@ -37496,7 +37498,7 @@ index f294dad..4a5ae8b 100644
  	help
  	  This option turns the kernel into a real-time kernel by replacing
 diff --git a/kernel/fork.c b/kernel/fork.c
-index b203255..0303015 100644
+index 74131c1..056b209 100644
 --- a/kernel/fork.c
 +++ b/kernel/fork.c
 @@ -127,6 +127,12 @@
@@ -37552,10 +37554,10 @@ index b203255..0303015 100644
  
  static int __init init_fork_sysctl(void)
 diff --git a/kernel/sched/core.c b/kernel/sched/core.c
-index 9c518ba..75c91f8 100644
+index c67e504..fb3f595 100644
 --- a/kernel/sched/core.c
 +++ b/kernel/sched/core.c
-@@ -682,7 +682,7 @@ void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
+@@ -701,7 +701,7 @@ void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
  
  	/* Matches synchronize_rcu() in __sched_core_enable() */
  	preempt_disable();
@@ -37564,7 +37566,7 @@ index 9c518ba..75c91f8 100644
  		raw_spin_lock_nested(&rq->__lock, subclass);
  		/* preempt_count *MUST* be > 1 */
  		preempt_enable_no_resched();
-@@ -894,7 +894,7 @@ void update_rq_clock(struct rq *rq)
+@@ -913,7 +913,7 @@ void update_rq_clock(struct rq *rq)
  	scx_rq_clock_update(rq, clock);
  
  	delta = clock - rq->clock;
@@ -37573,7 +37575,7 @@ index 9c518ba..75c91f8 100644
  		return;
  	rq->clock += delta;
  
-@@ -5111,7 +5111,7 @@ static inline void prepare_task(struct task_struct *next)
+@@ -5133,7 +5133,7 @@ static inline void prepare_task(struct task_struct *next)
  	WRITE_ONCE(next->on_cpu, 1);
  }
  
@@ -37582,7 +37584,7 @@ index 9c518ba..75c91f8 100644
  {
  	/*
  	 * This must be the very last reference to @prev from this CPU. After
-@@ -5155,7 +5155,7 @@ static void zap_balance_callbacks(struct rq *rq)
+@@ -5177,7 +5177,7 @@ static void zap_balance_callbacks(struct rq *rq)
  	rq->balance_callback = found ? &balance_push_callback : NULL;
  }
  
@@ -37591,7 +37593,7 @@ index 9c518ba..75c91f8 100644
  {
  	void (*func)(struct rq *rq);
  	struct balance_callback *next;
-@@ -5190,7 +5190,7 @@ struct balance_callback balance_push_callback = {
+@@ -5212,7 +5212,7 @@ struct balance_callback balance_push_callback = {
  	.func = balance_push,
  };
  
@@ -37600,7 +37602,7 @@ index 9c518ba..75c91f8 100644
  __splice_balance_callbacks(struct rq *rq, bool split)
  {
  	struct balance_callback *head = rq->balance_callback;
-@@ -5264,7 +5264,7 @@ prepare_lock_switch(struct rq *rq, struct task_struct *next, struct rq_flags *rf
+@@ -5286,7 +5286,7 @@ prepare_lock_switch(struct rq *rq, struct task_struct *next, struct rq_flags *rf
  	__acquire(__rq_lockp(this_rq()));
  }
  
@@ -37609,7 +37611,7 @@ index 9c518ba..75c91f8 100644
  	__releases(__rq_lockp(rq))
  {
  	/*
-@@ -5298,7 +5298,7 @@ static inline void kmap_local_sched_out(void)
+@@ -5320,7 +5320,7 @@ static inline void kmap_local_sched_out(void)
  #endif
  }
  
@@ -37618,7 +37620,7 @@ index 9c518ba..75c91f8 100644
  {
  #ifdef CONFIG_KMAP_LOCAL
  	if (unlikely(current->kmap_ctrl.idx))
-@@ -5352,7 +5352,7 @@ prepare_task_switch(struct rq *rq, struct task_struct *prev,
+@@ -5374,7 +5374,7 @@ prepare_task_switch(struct rq *rq, struct task_struct *prev,
   * past. 'prev == current' is still correct but we need to recalculate this_rq
   * because prev may have moved to another CPU.
   */
@@ -37627,7 +37629,7 @@ index 9c518ba..75c91f8 100644
  	__releases(__rq_lockp(this_rq()))
  {
  	struct rq *rq = this_rq();
-@@ -6268,7 +6268,7 @@ pick_next_task(struct rq *rq, struct rq_flags *rf)
+@@ -6290,7 +6290,7 @@ pick_next_task(struct rq *rq, struct rq_flags *rf)
  	struct rq *rq_i;
  	bool need_sync = false;
  
@@ -37636,7 +37638,7 @@ index 9c518ba..75c91f8 100644
  		return __pick_next_task(rq, rf);
  
  	cpu = cpu_of(rq);
-@@ -7839,7 +7839,7 @@ out_unlock:
+@@ -7871,7 +7871,7 @@ out_unlock:
  #if !defined(CONFIG_PREEMPTION) || defined(CONFIG_PREEMPT_DYNAMIC)
  int __sched __cond_resched(void)
  {
@@ -37646,7 +37648,7 @@ index 9c518ba..75c91f8 100644
  		return 1;
  	}
 diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
-index 2c9dd31..4f6965b 100644
+index f13a546..9d17d17 100644
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
 @@ -82,10 +82,19 @@ unsigned int sysctl_sched_tunable_scaling = SCHED_TUNABLESCALING_LOG;
@@ -37716,7 +37718,7 @@ index 2c9dd31..4f6965b 100644
  }
  
  static inline bool protect_slice(struct sched_entity *se)
-@@ -10085,8 +10096,14 @@ static inline bool set_preempt_buddy(struct cfs_rq *cfs_rq, struct sched_entity
+@@ -10078,8 +10089,14 @@ static inline bool set_preempt_buddy(struct cfs_rq *cfs_rq, struct sched_entity
  
  static inline bool set_short_buddy(struct cfs_rq *cfs_rq, struct sched_entity *pse)
  {
@@ -37733,7 +37735,7 @@ index 2c9dd31..4f6965b 100644
  
  	set_next_buddy(cfs_rq, pse);
  	return true;
-@@ -13835,12 +13852,15 @@ redo:
+@@ -13829,12 +13846,15 @@ redo:
  		 * still unbalanced. ld_moved simply stays zero, so it is
  		 * correctly treated as an imbalance.
  		 */
@@ -37752,10 +37754,10 @@ index 2c9dd31..4f6965b 100644
  		 * cur_ld_moved - load moved in current iteration
  		 * ld_moved     - cumulative load moved across iterations
 diff --git a/kernel/sched/sched.h b/kernel/sched/sched.h
-index 80e72b0..8d16b9a 100644
+index b86d734..3bdb4b3 100644
 --- a/kernel/sched/sched.h
 +++ b/kernel/sched/sched.h
-@@ -1485,12 +1485,12 @@ static inline struct cpumask *sched_group_span(struct sched_group *sg);
+@@ -1492,12 +1492,12 @@ static inline struct cpumask *sched_group_span(struct sched_group *sg);
  
  DECLARE_STATIC_KEY_FALSE(__sched_core_enabled);
  
@@ -37770,7 +37772,7 @@ index 80e72b0..8d16b9a 100644
  {
  	return !static_branch_unlikely(&__sched_core_enabled);
  }
-@@ -1499,7 +1499,7 @@ static inline bool sched_core_disabled(void)
+@@ -1516,7 +1516,7 @@ static inline bool forced_idle_rq(struct rq *rq)
   * Be careful with this function; not for general use. The return value isn't
   * stable unless you actually hold a relevant rq->__lock.
   */
@@ -37779,7 +37781,7 @@ index 80e72b0..8d16b9a 100644
  {
  	if (sched_core_enabled(rq))
  		return &rq->core->__lock;
-@@ -1507,7 +1507,7 @@ static inline raw_spinlock_t *rq_lockp(struct rq *rq)
+@@ -1524,7 +1524,7 @@ static inline raw_spinlock_t *rq_lockp(struct rq *rq)
  	return &rq->__lock;
  }
  
@@ -37788,8 +37790,8 @@ index 80e72b0..8d16b9a 100644
  	__returns_ctx_lock(rq_lockp(rq)) /* alias them */
  {
  	if (rq->core_enabled)
-@@ -1629,12 +1629,12 @@ static inline bool sched_core_disabled(void)
- 	return true;
+@@ -1651,12 +1651,12 @@ static inline bool forced_idle_rq(struct rq *rq)
+ 	return false;
  }
  
 -static inline raw_spinlock_t *rq_lockp(struct rq *rq)
@@ -37803,7 +37805,7 @@ index 80e72b0..8d16b9a 100644
  	__returns_ctx_lock(rq_lockp(rq)) /* alias them */
  {
  	return &rq->__lock;
-@@ -1694,33 +1694,33 @@ extern void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
+@@ -1716,33 +1716,33 @@ extern void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
  extern bool raw_spin_rq_trylock(struct rq *rq)
  	__cond_acquires(true, __rq_lockp(rq));
  
@@ -37842,7 +37844,7 @@ index 80e72b0..8d16b9a 100644
  	__acquires(__rq_lockp(rq))
  {
  	unsigned long flags;
-@@ -1731,7 +1731,7 @@ static inline unsigned long _raw_spin_rq_lock_irqsave(struct rq *rq)
+@@ -1753,7 +1753,7 @@ static inline unsigned long _raw_spin_rq_lock_irqsave(struct rq *rq)
  	return flags;
  }
  
@@ -37851,7 +37853,7 @@ index 80e72b0..8d16b9a 100644
  	__releases(__rq_lockp(rq))
  {
  	raw_spin_rq_unlock(rq);
-@@ -3164,7 +3164,7 @@ static inline void attach_one_task(struct rq *rq, struct task_struct *p)
+@@ -3186,7 +3186,7 @@ static inline void attach_one_task(struct rq *rq, struct task_struct *p)
  	attach_task(rq, p);
  }
  
@@ -37915,7 +37917,7 @@ index 51c35a9..1727694 100644
  		if (rt_policy(policy) && attr->sched_priority != p->rt_priority)
  			goto change;
 diff --git a/kernel/trace/ftrace.c b/kernel/trace/ftrace.c
-index 164fbc0..8b37b53 100644
+index 59c9f8b..00dd7e6 100644
 --- a/kernel/trace/ftrace.c
 +++ b/kernel/trace/ftrace.c
 @@ -26,6 +26,7 @@
@@ -37926,7 +37928,7 @@ index 164fbc0..8b37b53 100644
  #include <linux/ftrace.h>
  #include <linux/sysctl.h>
  #include <linux/slab.h>
-@@ -8010,8 +8011,129 @@ void ftrace_release_mod(struct module *mod)
+@@ -8018,8 +8019,129 @@ void ftrace_release_mod(struct module *mod)
  	}
  }
  
@@ -38056,7 +38058,7 @@ index 164fbc0..8b37b53 100644
  	struct dyn_ftrace *rec;
  	struct ftrace_page *pg;
  
-@@ -8050,7 +8172,7 @@ void ftrace_module_enable(struct module *mod)
+@@ -8058,7 +8180,7 @@ void ftrace_module_enable(struct module *mod)
  		cond_resched();
  
  		/* Weak functions should still be ignored */
@@ -38066,7 +38068,7 @@ index 164fbc0..8b37b53 100644
  			rec->flags = FTRACE_FL_DISABLED;
  			continue;
 diff --git a/lib/xarray.c b/lib/xarray.c
-index 3913c8d..a70eb36 100644
+index 48f440d..ee26b51 100644
 --- a/lib/xarray.c
 +++ b/lib/xarray.c
 @@ -387,6 +387,8 @@ static void *xas_alloc(struct xa_state *xas, unsigned int shift)
@@ -38078,7 +38080,7 @@ index 3913c8d..a70eb36 100644
  	}
  	XA_NODE_BUG_ON(node, shift > BITS_PER_LONG);
  	XA_NODE_BUG_ON(node, !list_empty(&node->private_list));
-@@ -616,10 +618,8 @@ static int xas_expand(struct xa_state *xas, void *head)
+@@ -617,10 +619,8 @@ static int xas_expand(struct xa_state *xas, void *head)
  		 * Now that the new node is fully initialised, we can add
  		 * it to the tree
  		 */
@@ -38191,10 +38193,10 @@ index 3a770e8..c32f4dd 100644
  static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
  {
 diff --git a/net/bluetooth/hci_event.c b/net/bluetooth/hci_event.c
-index 3314223..db3c9e3 100644
+index 0b6473b..a9206b3 100644
 --- a/net/bluetooth/hci_event.c
 +++ b/net/bluetooth/hci_event.c
-@@ -6663,6 +6663,13 @@ static void hci_le_adv_report_evt(struct hci_dev *hdev, void *data,
+@@ -6683,6 +6683,13 @@ static void hci_le_adv_report_evt(struct hci_dev *hdev, void *data,
  
  		hci_store_wake_reason(hdev, &info->bdaddr, info->bdaddr_type);
  
@@ -40790,10 +40792,10 @@ index 0000000..0697a9c
 +MODULE_DESCRIPTION("TCP BBR (Bottleneck Bandwidth and RTT)");
 +MODULE_VERSION(__stringify(BBR_VERSION));
 diff --git a/net/ipv4/tcp_cong.c b/net/ipv4/tcp_cong.c
-index 0f99405..9fde96a 100644
+index 526f6ef..a364c40 100644
 --- a/net/ipv4/tcp_cong.c
 +++ b/net/ipv4/tcp_cong.c
-@@ -238,6 +238,7 @@ void tcp_init_congestion_control(struct sock *sk)
+@@ -241,6 +241,7 @@ void tcp_init_congestion_control(struct sock *sk)
  	struct inet_connection_sock *icsk = inet_csk(sk);
  
  	tcp_sk(sk)->prior_ssthresh = 0;
@@ -40802,7 +40804,7 @@ index 0f99405..9fde96a 100644
  		icsk->icsk_ca_ops->init(sk);
  	if (tcp_ca_needs_ecn(sk))
 diff --git a/net/ipv4/tcp_input.c b/net/ipv4/tcp_input.c
-index 7de019e..5beca02 100644
+index 9cbdbab..61d9c9c 100644
 --- a/net/ipv4/tcp_input.c
 +++ b/net/ipv4/tcp_input.c
 @@ -359,7 +359,7 @@ static void tcp_data_ecn_check(struct sock *sk, const struct sk_buff *skb)
@@ -40823,7 +40825,7 @@ index 7de019e..5beca02 100644
  			tcp_ca_event(sk, CA_EVENT_ECN_NO_CE);
  		if (!tcp_ecn_mode_rfc3168(tp))
  			break;
-@@ -1324,7 +1324,12 @@ static void tcp_verify_retransmit_hint(struct tcp_sock *tp, struct sk_buff *skb)
+@@ -1333,7 +1333,12 @@ static void tcp_verify_retransmit_hint(struct tcp_sock *tp, struct sk_buff *skb)
   */
  static void tcp_notify_skb_loss_event(struct tcp_sock *tp, const struct sk_buff *skb)
  {
@@ -40836,7 +40838,7 @@ index 7de019e..5beca02 100644
  }
  
  void tcp_mark_skb_lost(struct sock *sk, struct sk_buff *skb)
-@@ -1752,6 +1757,7 @@ static void tcp_rate_gen(struct sock *sk, u32 delivered, u32 lost,
+@@ -1761,6 +1766,7 @@ static void tcp_rate_gen(struct sock *sk, u32 delivered, u32 lost,
  		return;
  	}
  	rs->delivered   = tp->delivered - rs->prior_delivered;
@@ -40844,7 +40846,7 @@ index 7de019e..5beca02 100644
  
  	rs->delivered_ce = tp->delivered_ce - rs->prior_delivered_ce;
  	/* delivered_ce occupies less than 32 bits in the skb control block */
-@@ -1763,7 +1769,7 @@ static void tcp_rate_gen(struct sock *sk, u32 delivered, u32 lost,
+@@ -1772,7 +1778,7 @@ static void tcp_rate_gen(struct sock *sk, u32 delivered, u32 lost,
  	 * longer phase.
  	 */
  	snd_us = rs->interval_us;				/* send phase */
@@ -40853,7 +40855,7 @@ index 7de019e..5beca02 100644
  				    rs->prior_mstamp); /* ack phase */
  	rs->interval_us = max(snd_us, ack_us);
  
-@@ -1820,19 +1826,21 @@ static void tcp_rate_skb_delivered(struct sock *sk, struct sk_buff *skb,
+@@ -1829,19 +1835,21 @@ static void tcp_rate_skb_delivered(struct sock *sk, struct sk_buff *skb,
  	if (!rs->prior_delivered ||
  	    tcp_skb_sent_after(tx_tstamp, tp->first_tx_mstamp,
  			       scb->end_seq, rs->last_end_seq)) {
@@ -40878,7 +40880,7 @@ index 7de019e..5beca02 100644
  	}
  	/* Mark off the skb delivered once it's sacked to avoid being
  	 * used again when it's cumulatively acked. For acked packets
-@@ -1875,6 +1883,17 @@ static bool tcp_shifted_skb(struct sock *sk, struct sk_buff *prev,
+@@ -1884,6 +1892,17 @@ static bool tcp_shifted_skb(struct sock *sk, struct sk_buff *prev,
  	WARN_ON_ONCE(tcp_skb_pcount(skb) < pcount);
  	tcp_skb_pcount_add(skb, -pcount);
  
@@ -40896,7 +40898,7 @@ index 7de019e..5beca02 100644
  	/* When we're adding to gso_segs == 1, gso_size will be zero,
  	 * in theory this shouldn't be necessary but as long as DSACK
  	 * code can come after this skb later on it's better to keep
-@@ -4140,7 +4159,8 @@ static int tcp_replace_ts_recent(struct tcp_sock *tp, u32 seq)
+@@ -4149,7 +4168,8 @@ static int tcp_replace_ts_recent(struct tcp_sock *tp, u32 seq)
  /* This routine deals with acks during a TLP episode and ends an episode by
   * resetting tlp_high_seq. Ref: TLP algorithm in RFC8985
   */
@@ -40906,7 +40908,7 @@ index 7de019e..5beca02 100644
  {
  	struct tcp_sock *tp = tcp_sk(sk);
  
-@@ -4157,6 +4177,7 @@ static void tcp_process_tlp_ack(struct sock *sk, u32 ack, int flag)
+@@ -4166,6 +4186,7 @@ static void tcp_process_tlp_ack(struct sock *sk, u32 ack, int flag)
  		/* ACK advances: there was a loss, so reduce cwnd. Reset
  		 * tlp_high_seq in tcp_init_cwnd_reduction()
  		 */
@@ -40914,7 +40916,7 @@ index 7de019e..5beca02 100644
  		tcp_init_cwnd_reduction(sk);
  		tcp_set_ca_state(sk, TCP_CA_CWR);
  		tcp_end_cwnd_reduction(sk);
-@@ -4167,6 +4188,11 @@ static void tcp_process_tlp_ack(struct sock *sk, u32 ack, int flag)
+@@ -4176,6 +4197,11 @@ static void tcp_process_tlp_ack(struct sock *sk, u32 ack, int flag)
  			     FLAG_NOT_DUP | FLAG_DATA_SACKED))) {
  		/* Pure dupack: original and TLP probe arrived; no loss */
  		tp->tlp_high_seq = 0;
@@ -40926,7 +40928,7 @@ index 7de019e..5beca02 100644
  	}
  }
  
-@@ -4340,6 +4366,7 @@ static int tcp_ack(struct sock *sk, const struct sk_buff *skb, int flag)
+@@ -4349,6 +4375,7 @@ static int tcp_ack(struct sock *sk, const struct sk_buff *skb, int flag)
  
  	prior_fack = tcp_is_sack(tp) ? tcp_highest_sack_seq(tp) : tp->snd_una;
  	rs.prior_in_flight = tcp_packets_in_flight(tp);
@@ -40934,7 +40936,7 @@ index 7de019e..5beca02 100644
  
  	/* ts_recent update must be made after we are sure that the packet
  	 * is in window.
-@@ -4411,7 +4438,7 @@ static int tcp_ack(struct sock *sk, const struct sk_buff *skb, int flag)
+@@ -4420,7 +4447,7 @@ static int tcp_ack(struct sock *sk, const struct sk_buff *skb, int flag)
  	tcp_in_ack_event(sk, flag);
  
  	if (unlikely(tp->tlp_high_seq))
@@ -40943,7 +40945,7 @@ index 7de019e..5beca02 100644
  
  	if (tcp_ack_is_dubious(sk, flag)) {
  		if (!(flag & (FLAG_SND_UNA_ADVANCED |
-@@ -4436,6 +4463,7 @@ static int tcp_ack(struct sock *sk, const struct sk_buff *skb, int flag)
+@@ -4445,6 +4472,7 @@ static int tcp_ack(struct sock *sk, const struct sk_buff *skb, int flag)
  
  	lost = tp->lost - lost;			/* freshly marked lost */
  	rs.is_ack_delayed = !!(flag & FLAG_ACK_MAYBE_DELAYED);
@@ -40951,7 +40953,7 @@ index 7de019e..5beca02 100644
  	tcp_rate_gen(sk, delivered, lost, is_sack_reneg, sack_state.rate);
  	tcp_cong_control(sk, ack, delivered, flag, sack_state.rate);
  	tcp_xmit_recovery(sk, rexmit);
-@@ -4461,7 +4489,7 @@ no_queue:
+@@ -4470,7 +4498,7 @@ no_queue:
  	tcp_ack_probe(sk);
  
  	if (unlikely(tp->tlp_high_seq))
@@ -40960,7 +40962,7 @@ index 7de019e..5beca02 100644
  	return 1;
  
  old_ack:
-@@ -6168,13 +6196,14 @@ static void __tcp_ack_snd_check(struct sock *sk, int ofo_possible)
+@@ -6177,13 +6205,14 @@ static void __tcp_ack_snd_check(struct sock *sk, int ofo_possible)
  
  	    /* More than one full frame received... */
  	if (((tp->rcv_nxt - tp->rcv_wup) > inet_csk(sk)->icsk_ack.rcv_mss &&
@@ -40991,7 +40993,7 @@ index 934012c..698f685 100644
  		const struct tcp_congestion_ops *ca;
  
 diff --git a/net/ipv4/tcp_output.c b/net/ipv4/tcp_output.c
-index 9f47b66..7982197 100644
+index fffae85..f6fb55e 100644
 --- a/net/ipv4/tcp_output.c
 +++ b/net/ipv4/tcp_output.c
 @@ -365,7 +365,8 @@ static void tcp_ecn_send(struct sock *sk, struct sk_buff *skb,
@@ -41225,7 +41227,7 @@ index c0d6948..b4096d4 100644
  		return false;
  	}
 diff --git a/sound/hda/codecs/realtek/alc269.c b/sound/hda/codecs/realtek/alc269.c
-index dccd676..97d7809 100644
+index 6cf053b..a4a1341 100644
 --- a/sound/hda/codecs/realtek/alc269.c
 +++ b/sound/hda/codecs/realtek/alc269.c
 @@ -3430,6 +3430,11 @@ static void cs35l41_fixup_spi_four(struct hda_codec *codec, const struct hda_fix
@@ -41248,7 +41250,7 @@ index dccd676..97d7809 100644
  	ALC298_FIXUP_LG_GRAM_STYLE_14,
  	ALC298_FIXUP_RAZER_BLADE16_2025_PINS,
  	ALC298_FIXUP_RAZER_BLADE16_2025,
-@@ -6194,6 +6200,10 @@ static const struct hda_fixup alc269_fixups[] = {
+@@ -6195,6 +6201,10 @@ static const struct hda_fixup alc269_fixups[] = {
  		.type = HDA_FIXUP_FUNC,
  		.v.func = alc298_fixup_lg_gram_style_14
  	},
@@ -41259,7 +41261,7 @@ index dccd676..97d7809 100644
  	[ALC298_FIXUP_SAMSUNG_HEADPHONE_VERY_QUIET] = {
  		.type = HDA_FIXUP_VERBS,
  		.v.verbs = (const struct hda_verb[]) {
-@@ -8157,6 +8167,11 @@ static const struct hda_quirk alc269_fixup_tbl[] = {
+@@ -8160,6 +8170,11 @@ static const struct hda_quirk alc269_fixup_tbl[] = {
  	SND_PCI_QUIRK(0x144d, 0xc876, "Samsung 730QED (NP730QED-KA2US)", ALC256_FIXUP_SAMSUNG_HEADPHONE_VERY_QUIET),
  	SND_PCI_QUIRK(0x144d, 0xca03, "Samsung Galaxy Book2 Pro 360 (NP930QED)", ALC298_FIXUP_SAMSUNG_AMP),
  	SND_PCI_QUIRK(0x144d, 0xca06, "Samsung Galaxy Book3 360 (NP730QFG)", ALC298_FIXUP_SAMSUNG_HEADPHONE_VERY_QUIET),
@@ -41271,7 +41273,7 @@ index dccd676..97d7809 100644
  	SND_PCI_QUIRK(0x144d, 0xc868, "Samsung Galaxy Book2 Pro (NP930XED)", ALC298_FIXUP_SAMSUNG_AMP),
  	SND_PCI_QUIRK(0x144d, 0xc870, "Samsung Galaxy Book2 Pro (NP950XED)", ALC298_FIXUP_SAMSUNG_AMP_V2_2_AMPS),
  	SND_PCI_QUIRK(0x144d, 0xc872, "Samsung Galaxy Book2 Pro (NP950XEE)", ALC298_FIXUP_SAMSUNG_AMP_V2_2_AMPS),
-@@ -8760,6 +8775,7 @@ static const struct hda_model_fixup alc269_fixup_models[] = {
+@@ -8767,6 +8782,7 @@ static const struct hda_model_fixup alc269_fixup_models[] = {
  	{.id = ALC298_FIXUP_SAMSUNG_AMP, .name = "alc298-samsung-amp"},
  	{.id = ALC298_FIXUP_SAMSUNG_AMP_V2_2_AMPS, .name = "alc298-samsung-amp-v2-2-amps"},
  	{.id = ALC298_FIXUP_SAMSUNG_AMP_V2_4_AMPS, .name = "alc298-samsung-amp-v2-4-amps"},
