@@ -1,27 +1,101 @@
-## CachyOS Linux 7.4.0-1
+## CachyOS Linux 7.4.0-3
 
 Based on Linux 7.4.0
-Previous release: `cachyos-7.4-rc7-1`
+Previous release: `cachyos-7.4.0-2`
 
-### Changes since `cachyos-7.4-rc7-1`
+### Changes since `cachyos-7.4.0-2`
 
-- Rebased to upstream: `7.4-rc7` → `7.4.0`
+- Updated branch: **7.4/amd-pstate**
+    - `+` cpufreq: amd-pstate: Finalize prefcore before registration
+    - `+` cpufreq: amd-pstate: Set asymmetric CPU capacity on hybrid platforms
+    - `+` platform/x86/amd: hfi: Stand down when amd-pstate CAS is active
 - Updated branch: **7.4/cachy**
-    - `+` cpuidle: nap: Update the governor to 0.7.1
-    - `+` Revert "CACHY: Disable DELAY_DEQUEUE"
+    - `+` Revert "sched/fair: do not push running tasks to better cores from newidle"
+    - `+` sched/fair: Avoid priority-only newidle pushes within the LLC
 - Updated branch: **7.4/fixes**
-    - `+` Bluetooth: btusb: Fix broken HFP over HCI data path for Intel 8087:0a2a
-    - `+` Bluetooth: btusb: Fix broken HFP over HCI data path for Intel controllers
-    - `+` Bluetooth: hci_conn: Introduce HCI_QUIRK_BROKEN_HCI_TRANSPORT_UNIT_SIZE
-    - `+` mm/mglru: cap priority in lruvec_is_reclaimable()
-    - `+` mm/mglru: skip lru_gen_age_node() during boosted reclaim
-    - `+` Revert "drm/amd/pm: Fix SMU messages after system resume for smu 11.0.x"
-    - `+` wifi: rtw89: correct reported RX freq to prevent dropping by mac80211
-- Updated branch: **7.4/sched**
-    - `-` sched/fair: Expand SIS_UTIL scan depth for small LLC system
-    - `-` sched/fair: Use the task's cfs_rq for PELT on delayed wakeup
+    - `+` ACPI: PNP: Leave MSFT0101 TPMs to platform drivers
+    - `+` kbuild: build rust crates in parallel with the rest of the build
+    - `+` kbuild: implement and use depcheck to check dependency timestamps
+    - `+` kbuild: update build speedup series to v8
+    - `+` nvme-pci: add NVME_QUIRK_DMAPOOL_ALIGN_512 for Kingston NV3
+    - `+` r8169: flush the ISR clear before scheduling NAPI on MSI-X
+    - `+` rust: make exports.o depend on the headers generated for it
+    - `+` wifi: mt76: mt7925: let the firmware handle TX block ack
+    - `+` wifi: mt76: mt7925: reorder RX frames for firmware block ack sessions
+    - `+` x86/cpu: Work around missing prefetch on old clangs
+- Updated branch: **7.4/mglru-fg**
+    - `+` mm/damon: convert to LRU refs based operations for MGLRU
+    - `+` mm: factor out folio_mark_accessed_vma()
+    - `+` mm/huge_memory: mark folio as accessed more accurately on split
+    - `+` mm/khugepaged: convert to LRU refs based operations for MGLRU
+    - `+` mm/madvise: adapt for LRU refs based operations for MGLRU
+    - `+` mm/memcg: add folio-based lruvec live helper
+    - `+` mm: memcg: always move nr_pages on reparenting for all zones
+    - `+` mm/memcontrol: allow update of LRU statistic without holding LRU lock
+    - `+` mm/memcontrol: avoid potential counter leak when reparenting local stats
+    - `+` mm/mglru: deactivate anon folios into the oldest generation
+    - `+` mm/mglru: folio LRU refs based active/inactive number accounting
+    - `+` mm/mglru: frequency guided workingset promotion (MGLRU-FG)
+    - `+` mm/mglru, gup: mark folios referenced via a fast helper
+    - `+` mm/mglru: make folio_inc_lru_refs lruvec lockless
+    - `+` mm/mglru: make folio lru referenced times count a generic API
+    - `+` mm/mglru: make generation page counters atomic
+    - `+` mm/mglru: make PG_workingset helpers work based on folio LRU refs
+    - `+` mm/mglru: move add/del LRU size accounting out of lru_gen_update_size()
+    - `+` mm/mglru: pass a seq range to lru_gen_add_folio()
+    - `+` mm/mglru: rename the generation offset in lru_gen_folio_seq()
+    - `+` mm/mglru: skip the flags cmpxchg when nothing changes
+    - `+` mm/mglru, smaps: convert to LRU refs based operations for MGLRU
 
 ### Applied branches
+
+#### 7.4/cachy
+- `ea764a1506a6` Revert "sched/fair: do not push running tasks to better cores from newidle"
+- `17c4e7084a74` sched/fair: Avoid priority-only newidle pushes within the LLC
+
+#### 7.4/fixes
+- `2e2558811302` wifi: mt76: mt7925: let the firmware handle TX block ack
+- `3405b689caba` wifi: mt76: mt7925: reorder RX frames for firmware block ack sessions
+- `a62ffcc865d9` kbuild: implement and use depcheck to check dependency timestamps
+- `d3662bacd033` rust: make exports.o depend on the headers generated for it
+- `f33dd0e969ed` kbuild: build rust crates in parallel with the rest of the build
+- `3d0412e96183` kbuild: update build speedup series to v8
+- `8fa21eeee283` x86/cpu: Work around missing prefetch on old clangs
+- `7a358c74f08f` ACPI: PNP: Leave MSFT0101 TPMs to platform drivers
+- `965f29e824b9` nvme-pci: add NVME_QUIRK_DMAPOOL_ALIGN_512 for Kingston NV3
+- `9fb0c380e0b6` r8169: flush the ISR clear before scheduling NAPI on MSI-X
+
+#### 7.4/mglru-fg
+- `a6b3ff8d6567` mm/memcontrol: allow update of LRU statistic without holding LRU lock
+- `7ed828d8f01b` mm/memcontrol: avoid potential counter leak when reparenting local stats
+- `abd19fe80296` mm/memcg: add folio-based lruvec live helper
+- `6ca3a685a904` mm/mglru: rename the generation offset in lru_gen_folio_seq()
+- `072f05fa9bef` mm/mglru: make generation page counters atomic
+- `9ce1bebd0828` mm/mglru: skip the flags cmpxchg when nothing changes
+- `98f68ecdd089` mm/mglru: frequency guided workingset promotion (MGLRU-FG)
+- `e224f5128fb3` mm/mglru: make folio lru referenced times count a generic API
+- `22a7b196b16a` mm/mglru: move add/del LRU size accounting out of lru_gen_update_size()
+- `066e0430e244` mm/mglru, gup: mark folios referenced via a fast helper
+- `d42b50a8bb78` mm/mglru, smaps: convert to LRU refs based operations for MGLRU
+- `8b58da7152bf` mm/damon: convert to LRU refs based operations for MGLRU
+- `486a4c3a7871` mm/khugepaged: convert to LRU refs based operations for MGLRU
+- `709968d60eec` mm/madvise: adapt for LRU refs based operations for MGLRU
+- `a8abe52ba588` mm: factor out folio_mark_accessed_vma()
+- `54ceb4b534d2` mm/huge_memory: mark folio as accessed more accurately on split
+- `20c2e8df9774` mm/mglru: make PG_workingset helpers work based on folio LRU refs
+- `780f3f724885` mm/mglru: folio LRU refs based active/inactive number accounting
+- `09e7e1f20525` mm/mglru: make folio_inc_lru_refs lruvec lockless
+- `177900d2eb54` mm: memcg: always move nr_pages on reparenting for all zones
+- `700e460c46c0` mm/mglru: pass a seq range to lru_gen_add_folio()
+- `b4cab1674154` mm/mglru: deactivate anon folios into the oldest generation
+
+#### 7.4/amd-pstate
+- `994181fb484f` cpufreq: amd-pstate: Finalize prefcore before registration
+- `77bed69820ae` cpufreq: amd-pstate: Set asymmetric CPU capacity on hybrid platforms
+- `3138418ac144` platform/x86/amd: hfi: Stand down when amd-pstate CAS is active
+
+#### 7.4/cachy
+- `2f15a250eb80` sched/fair: do not push running tasks to better cores from newidle
 
 #### 7.4/sched
 - `1d86ef97cc0a` sched/cache: Reduce the overhead of task_cache_work by only scan the visisted cpus

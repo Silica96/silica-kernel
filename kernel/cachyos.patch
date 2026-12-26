@@ -11,10 +11,25 @@ index f3efefe..e54400f 100644
  *.o.*
  *.patch
 diff --git a/Documentation/admin-guide/kernel-parameters.txt b/Documentation/admin-guide/kernel-parameters.txt
-index 62868c7..514e9bd 100644
+index 62868c7..b069887 100644
 --- a/Documentation/admin-guide/kernel-parameters.txt
 +++ b/Documentation/admin-guide/kernel-parameters.txt
-@@ -2522,6 +2522,9 @@ Kernel parameters
+@@ -435,6 +435,14 @@ Kernel parameters
+ 			See Documentation/arch/arm64/asymmetric-32bit.rst for more
+ 			information.
+ 
++	amd_cas=	[X86,EARLY]
++			disable
++			  Disable amd-pstate capacity-aware scheduling (CAS).
++			  CAS is enabled by default on supported AMD
++			  heterogeneous processors. This does not disable CPU
++			  frequency scaling.
++			  See Documentation/admin-guide/pm/amd-pstate.rst.
++
+ 	amd_iommu=	[HW,X86-64]
+ 			Pass parameters to the AMD IOMMU driver in the system.
+ 			Possible values are:
+@@ -2522,6 +2530,9 @@ Kernel parameters
  			disable
  			  Do not enable intel_pstate as the default
  			  scaling driver for the supported processors
@@ -24,7 +39,7 @@ index 62868c7..514e9bd 100644
                          active
                            Use intel_pstate driver to bypass the scaling
                            governors layer of cpufreq and provides it own
-@@ -5090,6 +5093,16 @@ Kernel parameters
+@@ -5090,6 +5101,16 @@ Kernel parameters
  		nomsi		[MSI] If the PCI_MSI kernel config parameter is
  				enabled, this kernel boot option can be used to
  				disable the use of MSI interrupts system-wide.
@@ -41,7 +56,7 @@ index 62868c7..514e9bd 100644
  		noioapicquirk	[APIC] Disable all boot interrupt quirks.
  				Safety option to keep boot IRQs enabled. This
  				should never be necessary.
-@@ -8003,6 +8016,8 @@ Kernel parameters
+@@ -8003,6 +8024,8 @@ Kernel parameters
  			obtained from HW or FW using either an MSR or CPUID(0x15).
  			Warn if the difference is more than 500 ppm.
  			[x86] watchdog: Enforce the clocksource watchdog on TSC
@@ -65,18 +80,75 @@ index 9cb54b4..808d2e9 100644
  overrides the default value in ``/proc/sys/vm/swappiness`` and the valid
  range is [0-200, max], with max being exclusively used for the reclamation
  of anonymous memory. ``nr_to_reclaim`` limits the number of pages to evict.
+diff --git a/Documentation/admin-guide/pm/amd-pstate.rst b/Documentation/admin-guide/pm/amd-pstate.rst
+index 4c5d3d8..3239f13 100644
+--- a/Documentation/admin-guide/pm/amd-pstate.rst
++++ b/Documentation/admin-guide/pm/amd-pstate.rst
+@@ -481,6 +481,19 @@ For systems that support ``amd-pstate`` preferred core, the core rankings will
+ always be advertised by the platform. But OS can choose to ignore that via the
+ kernel parameter ``amd_prefcore=disable``.
+ 
++Capacity-Aware Scheduling
++=========================
++
++On supported AMD heterogeneous processors, capacity-aware scheduling (CAS)
++allows the scheduler to account for differences in per-CPU capacity.
++``amd-pstate`` enables CAS by default when the required architecture support
++is available.
++
++Pass ``amd_cas=disable`` on the kernel command line to disable CAS. This
++option is processed during early boot; it does not disable ``amd-pstate``
++or CPU frequency scaling. The effective CAS state is exposed by the
++read-only ``cas`` global sysfs attribute described below.
++
+ User Space Interface in ``sysfs`` - General
+ ===========================================
+ 
+@@ -526,6 +539,19 @@ control its functionality at the system level.  They are located in the
+         This attribute is read-only to check the state of preferred core set
+         by the kernel parameter.
+ 
++``cas``
++  Capacity-aware scheduling state: "enabled" or "disabled".
++
++  "enabled"
++    CAS is active.
++
++  "disabled"
++    CAS is not active.
++
++  This read-only attribute reports the effective CAS state at
++  ``/sys/devices/system/cpu/amd_pstate/cas``, not just the boot parameter
++  setting. It cannot be used to enable or disable CAS at runtime.
++
+ ``cpupower`` tool support for ``amd-pstate``
+ ===============================================
+ 
+diff --git a/Kbuild b/Kbuild
+index a6a0192..9670556 100644
+--- a/Kbuild
++++ b/Kbuild
+@@ -115,3 +115,8 @@ obj-$(CONFIG_NET)	+= net/
+ obj-y			+= virt/
+ obj-y			+= $(ARCH_DRIVERS)
+ obj-$(CONFIG_DRM_HEADER_TEST)	+= include/
++
++# Rust code elsewhere in the tree depends upon rust/.
++ifdef CONFIG_RUST
++$(KBUILD_RUST_DIRS): | rust
++endif
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 108f16c..95eb487 100644
+index 108f16c..c9f31b3 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -1323,6 +1323,7 @@ L:	linux-pm@vger.kernel.org
+@@ -1322,6 +1322,7 @@ R:	K Prateek Nayak <kprateek.nayak@amd.com>
+ L:	linux-pm@vger.kernel.org
  S:	Supported
  F:	Documentation/admin-guide/pm/amd-pstate.rst
++F:	arch/x86/include/asm/amd/amd-pstate.h
  F:	drivers/cpufreq/amd-pstate*
-+F:	include/linux/amd-pstate.h
  F:	tools/power/x86/amd_pstate_tracer/amd_pstate_trace.py
  
- AMD PTDMA DRIVER
 @@ -2751,7 +2752,7 @@ F:	drivers/input/touchscreen/apple_z2.c
  F:	drivers/iommu/apple-dart.c
  F:	drivers/iommu/io-pgtable-dart.c
@@ -87,7 +159,7 @@ index 108f16c..95eb487 100644
  F:	drivers/nvmem/apple-efuses.c
  F:	drivers/nvmem/apple-spmi-nvmem.c
 diff --git a/Makefile b/Makefile
-index 1884772..acfc18c 100644
+index 1884772..ce4df2e 100644
 --- a/Makefile
 +++ b/Makefile
 @@ -942,6 +942,9 @@ KBUILD_CFLAGS	+= -fno-delete-null-pointer-checks
@@ -100,17 +172,67 @@ index 1884772..acfc18c 100644
  else ifdef CONFIG_CC_OPTIMIZE_FOR_SIZE
  KBUILD_CFLAGS += -Os
  KBUILD_RUSTFLAGS += -Copt-level=s
-@@ -1416,8 +1419,8 @@ archprepare: outputmakefile archheaders archscripts scripts include/config/kerne
+@@ -1416,14 +1419,17 @@ archprepare: outputmakefile archheaders archscripts scripts include/config/kerne
  	include/generated/rustc_cfg remove-stale-files
  
  prepare0: archprepare
 -	$(Q)$(MAKE) $(build)=scripts/mod
  	$(Q)$(MAKE) $(build)=. prepare
 +	$(Q)$(MAKE) $(build)=scripts/mod
++
++ifdef CONFIG_RUST
++export KBUILD_RUST_DIRS := drivers lib mm samples
++endif
  
  # All the preparing..
  prepare: prepare0
-@@ -2261,7 +2264,7 @@ clean: $(clean-dirs)
+ ifdef CONFIG_RUST
+ 	+$(Q)$(CONFIG_SHELL) $(srctree)/scripts/rust_is_available.sh
+-	$(Q)$(MAKE) $(build)=rust
+ endif
+ 
+ PHONY += remove-stale-files
+@@ -1770,6 +1776,14 @@ modules: modules_prepare
+ # Target to prepare building external modules
+ modules_prepare: prepare
+ 	$(Q)$(MAKE) $(build)=scripts scripts/module.lds
++ifdef CONFIG_RUST
++# Avoid two instances of rust/ being built at any one time.
++ifneq ($(filter modules_prepare,$(MAKECMDGOALS)),)
++ifeq ($(filter all vmlinux modules %Image% dtbs rustdoc rusttest,$(MAKECMDGOALS)),)
++	$(Q)$(MAKE) $(build)=rust
++endif
++endif
++endif
+ 
+ endif # CONFIG_MODULES
+ 
+@@ -2038,13 +2052,17 @@ rustavailable:
+ # Documentation target
+ #
+ # Using the singular to avoid running afoul of `no-dot-config-targets`.
++#
++# rust/ is built alongside the rest of the tree, so must be built first here.
+ PHONY += rustdoc
+ rustdoc: prepare
++	$(Q)$(MAKE) $(build)=rust
+ 	$(Q)$(MAKE) $(build)=rust $@
+ 
+ # Testing target
+ PHONY += rusttest
+ rusttest: prepare
++	$(Q)$(MAKE) $(build)=rust
+ 	$(Q)$(MAKE) $(build)=rust $@
+ 
+ # Formatting targets
+@@ -2255,13 +2273,14 @@ clean: $(clean-dirs)
+ 	$(call cmd,rmfiles)
+ 	@find . $(RCS_FIND_IGNORE) \
+ 		\( -name '*.[aios]' -o -name '*.rsi' -o -name '*.ko' -o -name '.*.cmd' \
++		-o -name '.depcheck.mk*' \
+ 		-o -name '*.ko.*' -o -name '*.o.thinlto.bc' \
+ 		-o -name '*.dtb' -o -name '*.dtbo' \
+ 		-o -name '*.dtb.S' -o -name '*.dtbo.S' \
  		-o -name '*.dt.yaml' -o -name 'dtbs-list' \
  		-o -name '*.dwo' -o -name '*.lst' \
  		-o -name '*.su' -o -name '*.mod' \
@@ -280,6 +402,28 @@ index 873ad2f..1a8ff63 100644
  
          KBUILD_CFLAGS += -mno-red-zone
          KBUILD_CFLAGS += -mcmodel=kernel
+diff --git b/arch/x86/include/asm/amd/amd-pstate.h b/arch/x86/include/asm/amd/amd-pstate.h
+new file mode 100644
+index 0000000..1c0eb56
+--- /dev/null
++++ b/arch/x86/include/asm/amd/amd-pstate.h
+@@ -0,0 +1,16 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/*
++ * Public interface for the AMD P-state driver.
++ */
++#ifndef _ASM_X86_AMD_PSTATE_H_
++#define _ASM_X86_AMD_PSTATE_H_
++
++#include <linux/types.h>
++
++#if IS_ENABLED(CONFIG_X86_AMD_PSTATE)
++bool amd_pstate_cas_active(void);
++#else
++static inline bool amd_pstate_cas_active(void) { return false; }
++#endif
++
++#endif /* _ASM_X86_AMD_PSTATE_H_ */
 diff --git a/arch/x86/include/asm/pci.h b/arch/x86/include/asm/pci.h
 index b3ab80a..5e883b3 100644
 --- a/arch/x86/include/asm/pci.h
@@ -304,6 +448,49 @@ index b3ab80a..5e883b3 100644
  /* Can be used to override the logic in pci_scan_bus for skipping
     already-configured bus numbers - to be used for buggy BIOSes
     or architectures with incomplete PCI setup by the loader */
+diff --git a/arch/x86/include/asm/processor.h b/arch/x86/include/asm/processor.h
+index 77488ff..7460970 100644
+--- a/arch/x86/include/asm/processor.h
++++ b/arch/x86/include/asm/processor.h
+@@ -624,15 +624,29 @@ extern int			bootloader_version;
+ extern char			ignore_fpu_irq;
+ 
+ #define HAVE_ARCH_PICK_MMAP_LAYOUT 1
++#define ARCH_HAS_PREFETCH
+ #define ARCH_HAS_PREFETCHW
+ 
+ #ifdef CONFIG_X86_32
+ # define BASE_PREFETCH		""
+-# define ARCH_HAS_PREFETCH
+ #else
+ # define BASE_PREFETCH		"prefetcht0 %1"
+ #endif
+ 
++#ifdef CONFIG_X86_64
++#if defined(CONFIG_CC_IS_CLANG) && CONFIG_CLANG_VERSION < 240000
++/*
++ * The kernel builds with -mno-sse, and clang before 24 then drops
++ * __builtin_prefetch() without a warning. Every x86-64 CPU has prefetcht0.
++ */
++static inline void prefetch(const void *x)
++{
++	asm("prefetcht0 %0" : : "m" (*(const char *)x));
++}
++#else
++#define prefetch(x) __builtin_prefetch(x)
++#endif
++#else
+ /*
+  * Prefetch instructions for Pentium III (+) and AMD Athlon (+)
+  *
+@@ -645,6 +659,7 @@ static inline void prefetch(const void *x)
+ 			  X86_FEATURE_XMM,
+ 			  "m" (*(const char *)x));
+ }
++#endif /* CONFIG_X86_64 */
+ 
+ /*
+  * 3dnow prefetch to get an exclusive cache line.
 diff --git a/arch/x86/include/asm/sync_core.h b/arch/x86/include/asm/sync_core.h
 index df22113..3b0ed46 100644
 --- a/arch/x86/include/asm/sync_core.h
@@ -317,6 +504,23 @@ index df22113..3b0ed46 100644
  {
  	/* With PTI, we unconditionally serialize before running user code. */
  	if (cpu_feature_enabled(X86_FEATURE_PTI))
+diff --git a/arch/x86/include/asm/topology.h b/arch/x86/include/asm/topology.h
+index 1825691..af89b44 100644
+--- a/arch/x86/include/asm/topology.h
++++ b/arch/x86/include/asm/topology.h
+@@ -264,6 +264,12 @@ void x86_pci_root_bus_resources(int bus, struct list_head *resources);
+ 
+ extern bool x86_topology_update;
+ 
++static inline void sched_set_topology_updated(void)
++{
++	if (IS_ENABLED(CONFIG_SMP))
++		x86_topology_update = true;
++}
++
+ #ifdef CONFIG_SCHED_MC_PRIO
+ #include <asm/percpu.h>
+ #include <linux/cache.h>
 diff --git a/arch/x86/include/asm/tsc.h b/arch/x86/include/asm/tsc.h
 index 4d2d2f2..77fa6e6 100644
 --- a/arch/x86/include/asm/tsc.h
@@ -329,6 +533,21 @@ index 4d2d2f2..77fa6e6 100644
  extern bool tsc_async_resets;
  
  /*
+diff --git a/arch/x86/kernel/acpi/cppc.c b/arch/x86/kernel/acpi/cppc.c
+index 1c6bf56..15590e9 100644
+--- a/arch/x86/kernel/acpi/cppc.c
++++ b/arch/x86/kernel/acpi/cppc.c
+@@ -248,8 +248,8 @@ int amd_get_effective_highest_perf(unsigned int cpu)
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	/* without preferred cores, return the highest perf register value */
+-	if (!prefcore)
++	/* Reuse the cached value for homogeneous CPUs without preferred cores. */
++	if (!prefcore && !cpu_feature_enabled(X86_FEATURE_AMD_HTR_CORES))
+ 		return boost_numerator;
+ 
+ 	/*
 diff --git a/arch/x86/kernel/acpi/sleep.c b/arch/x86/kernel/acpi/sleep.c
 index 8dfe987..3bbf31c 100644
 --- a/arch/x86/kernel/acpi/sleep.c
@@ -2800,6 +3019,23 @@ index 4de1a2a..c8b4b85 100644
  out_free_fb:
  	crypto_free_acomp(fb);
  	return err;
+diff --git a/drivers/acpi/acpi_pnp.c b/drivers/acpi/acpi_pnp.c
+index da88692..132ecb7 100644
+--- a/drivers/acpi/acpi_pnp.c
++++ b/drivers/acpi/acpi_pnp.c
+@@ -342,7 +342,11 @@ static bool acpi_pnp_match(const char *idstr, const struct acpi_device_id **matc
+ static int acpi_pnp_attach(struct acpi_device *adev,
+ 			   const struct acpi_device_id *id)
+ {
+-	return true;
++	/*
++	 * Some TPM 2.0 devices list PNP0C31 as a compatible ID.  Let
++	 * tpm_crb or tpm_tis bind to the MSFT0101 platform device.
++	 */
++	return !acpi_dev_hid_match(adev, "MSFT0101");
+ }
+ 
+ static struct acpi_scan_handler acpi_pnp_handler = {
 diff --git a/drivers/acpi/acpi_tad.c b/drivers/acpi/acpi_tad.c
 index 5fcb0be..874ddb5 100644
 --- a/drivers/acpi/acpi_tad.c
@@ -4825,140 +5061,241 @@ index 95398e2..8d1ff0b 100644
  		data->cmdreq_type = USB_TYPE_VENDOR;
  		hci_set_quirk(hdev, HCI_QUIRK_RESET_ON_CLOSE);
 diff --git a/drivers/cpufreq/amd-pstate.c b/drivers/cpufreq/amd-pstate.c
-index 4bedfbf..59eb2c4 100644
+index 4bedfbf..45b8045 100644
 --- a/drivers/cpufreq/amd-pstate.c
 +++ b/drivers/cpufreq/amd-pstate.c
-@@ -29,6 +29,7 @@
- #include <linux/smp.h>
- #include <linux/sched.h>
- #include <linux/cpufreq.h>
-+#include <linux/sched/smt.h>
- #include <linux/compiler.h>
- #include <linux/dmi.h>
- #include <linux/slab.h>
-@@ -39,6 +40,8 @@
+@@ -39,10 +39,12 @@
  #include <linux/power_supply.h>
  #include <linux/static_call.h>
  #include <linux/topology.h>
 +#include <linux/cpuset.h>
-+#include <linux/amd-pstate.h>
  
  #include <acpi/processor.h>
  #include <acpi/cppc_acpi.h>
-@@ -86,6 +89,10 @@ static struct cpufreq_driver amd_pstate_driver;
+ 
++#include <asm/amd/amd-pstate.h>
+ #include <asm/msr.h>
+ #include <asm/cpufeature.h>
+ #include <asm/cpu_device_id.h>
+@@ -86,6 +88,8 @@ static struct cpufreq_driver amd_pstate_driver;
  static struct cpufreq_driver amd_pstate_epp_driver;
  static int cppc_state = AMD_PSTATE_UNDEFINED;
  static bool amd_pstate_prefcore = true;
 +static bool amd_pstate_cas = true;
-+static bool amd_pstate_cas_initialized;
 +static u32 amd_pstate_ref_freq_khz;
-+static u32 amd_pstate_ref_highest_perf;
  static struct quirk_entry *quirks;
  
  /*
-@@ -957,8 +964,8 @@ static void amd_pstate_init_prefcore(struct amd_cpudata *cpudata)
+@@ -933,13 +937,15 @@ static int amd_pstate_init_boost_support(struct amd_cpudata *cpudata)
+ 		goto exit_err;
+ 	}
+ 
+-	if (!(boost_val & MSR_K7_HWCR_CPB_DIS))
++	if (!(boost_val & MSR_K7_HWCR_CPB_DIS)) {
+ 		cpudata->boost_supported = true;
+-
+-	return 0;
++		return 0;
++	}
+ 
+ exit_err:
+ 	cpudata->boost_supported = false;
++	WRITE_ONCE(cpudata->max_freq, min(READ_ONCE(cpudata->max_freq),
++					READ_ONCE(cpudata->nominal_freq)));
+ 	return ret;
+ }
+ 
+@@ -956,19 +962,156 @@ static void amd_pstate_init_prefcore(struct amd_cpudata *cpudata)
+ 	if (!amd_pstate_prefcore)
  		return;
  
- 	/* should use amd-hfi instead */
+-	/* should use amd-hfi instead */
 -	if (cpu_feature_enabled(X86_FEATURE_AMD_WORKLOAD_CLASS) &&
 -	    IS_ENABLED(CONFIG_AMD_HFI)) {
-+	if ((cpu_feature_enabled(X86_FEATURE_AMD_WORKLOAD_CLASS) &&
-+	     IS_ENABLED(CONFIG_AMD_HFI)) || amd_pstate_cas) {
- 		amd_pstate_prefcore = false;
- 		return;
- 	}
-@@ -969,6 +976,64 @@ static void amd_pstate_init_prefcore(struct amd_cpudata *cpudata)
+-		amd_pstate_prefcore = false;
+-		return;
+-	}
+-
+ 	cpudata->hw_prefcore = true;
+ 
+ 	/* Priorities must be initialized before ITMT support can be toggled on. */
  	sched_set_itmt_core_prio((int)READ_ONCE(cpudata->prefcore_ranking), cpudata->cpu);
  }
  
 +bool amd_pstate_cas_active(void)
 +{
-+	return READ_ONCE(amd_pstate_cas_initialized);
++	return READ_ONCE(amd_pstate_cas) && READ_ONCE(amd_pstate_ref_freq_khz);
 +}
 +EXPORT_SYMBOL_GPL(amd_pstate_cas_active);
 +
-+static bool __init amd_pstate_init_cas(void)
++static bool amd_pstate_update_ref(int offline_cpu)
 +{
-+	int highest_perf, max_freq;
++	u32 ref_max_freq = 0;
++	int cpu;
 +
-+	highest_perf = amd_get_effective_highest_perf(0);
-+	if (highest_perf <= 0) {
-+		pr_warn("Invalid reference highest performance (%d)\n", highest_perf);
-+		return false;
++	lockdep_assert_cpus_held();
++	lockdep_assert_held(&sched_domains_mutex);
++
++	for_each_online_cpu(cpu) {
++		struct cpufreq_policy *policy;
++		struct amd_cpudata *cpudata;
++
++		if (cpu == offline_cpu)
++			continue;
++
++		policy = cpufreq_cpu_get_raw(cpu);
++		if (!policy || !policy->driver_data)
++			continue;
++
++		cpudata = policy->driver_data;
++		ref_max_freq = max(ref_max_freq, READ_ONCE(cpudata->max_freq));
 +	}
 +
-+	max_freq = amd_get_max_frequency(0);
-+	if (max_freq < 0 || (u32)max_freq > U32_MAX / 1000) {
-+		pr_warn("Invalid reference maximum frequency (%d)\n", max_freq);
++	if (!ref_max_freq || ref_max_freq == amd_pstate_ref_freq_khz)
 +		return false;
-+	}
 +
-+	amd_pstate_ref_highest_perf = highest_perf;
-+	amd_pstate_ref_freq_khz = max_freq * 1000U;
++	WRITE_ONCE(amd_pstate_ref_freq_khz, ref_max_freq);
 +
-+	return arch_enable_hybrid_capacity_scale();
++	return true;
 +}
 +
-+static void amd_pstate_set_cpu_capacity(struct amd_cpudata *cpudata,
-+					bool highest_freq_available)
++static void __init amd_pstate_prepare_cas(void)
 +{
-+	unsigned long capacity, max_capacity, capacity_freq, base_freq;
-+
-+	if (!IS_ENABLED(CONFIG_SMP))
++	if (!amd_pstate_cas)
 +		return;
 +
-+	if (highest_freq_available && amd_pstate_ref_freq_khz) {
-+		capacity = cpudata->max_freq;
-+		max_capacity = amd_pstate_ref_freq_khz;
-+		capacity_freq = capacity;
-+		base_freq = max_capacity;
-+	} else {
-+		union perf_cached perf = READ_ONCE(cpudata->perf);
++	amd_pstate_cas = false;
++	if (!cpu_feature_enabled(X86_FEATURE_AMD_HTR_CORES))
++		return;
 +
-+		capacity = perf.highest_perf;
-+		max_capacity = amd_pstate_ref_highest_perf;
-+		capacity_freq = perf_to_freq(perf, cpudata->nominal_freq, perf.highest_perf);
-+		base_freq = perf_to_freq(perf, cpudata->nominal_freq, max_capacity);
++	amd_pstate_cas = arch_enable_hybrid_capacity_scale();
++}
++
++static unsigned int amd_pstate_scale_freq_ref(struct cpufreq_policy *policy)
++{
++	struct amd_cpudata *cpudata = policy->driver_data;
++
++	if (!amd_pstate_cas_active())
++		return 0;
++
++	return READ_ONCE(cpudata->max_freq);
++}
++
++static void amd_pstate_update_cpu_capacity(struct amd_cpudata *data)
++{
++	unsigned long max_freq = READ_ONCE(data->max_freq);
++	int cpu = data->cpu;
++
++	arch_set_cpu_capacity(cpu, max_freq, amd_pstate_ref_freq_khz,
++			      max_freq, READ_ONCE(data->nominal_freq));
++	topology_set_cpu_scale(cpu, arch_scale_cpu_capacity(cpu));
++}
++
++static void __amd_pstate_set_cpu_capacity(struct amd_cpudata *cpudata, bool refresh)
++{
++	int cpu;
++
++	lockdep_assert_cpus_held();
++	lockdep_assert_held(&sched_domains_mutex);
++
++	if (cpudata) {
++		u32 max_freq = READ_ONCE(cpudata->max_freq);
++
++		if (max_freq > amd_pstate_ref_freq_khz) {
++			WRITE_ONCE(amd_pstate_ref_freq_khz, max_freq);
++			refresh = true;
++		}
 +	}
 +
++	if (refresh) {
++		for_each_online_cpu(cpu) {
++			struct cpufreq_policy *policy;
++
++			if (cpudata && cpu == cpudata->cpu)
++				continue;
++
++			policy = cpufreq_cpu_get_raw(cpu);
++			if (policy && policy->driver_data)
++				amd_pstate_update_cpu_capacity(policy->driver_data);
++		}
++	}
++
++	if (cpudata)
++		amd_pstate_update_cpu_capacity(cpudata);
++}
++
++static void amd_pstate_init_cas(void)
++{
++	if (!amd_pstate_cas)
++		return;
++
++	scoped_guard(cpus_read_lock) {
++		guard(mutex)(&sched_domains_mutex);
++
++		if (amd_pstate_update_ref(nr_cpu_ids)) {
++			__amd_pstate_set_cpu_capacity(NULL, true);
++			sched_set_topology_updated();
++		}
++	}
++
++	if (amd_pstate_cas_active())
++		rebuild_sched_domains();
++}
++
++static void amd_pstate_set_cpu_capacity(struct amd_cpudata *cpudata, bool notify)
++{
 +	guard(mutex)(&sched_domains_mutex);
-+	arch_set_cpu_capacity(cpudata->cpu, capacity, max_capacity,
-+			      capacity_freq, base_freq);
-+	topology_set_cpu_scale(cpudata->cpu, arch_scale_cpu_capacity(cpudata->cpu));
-+	x86_topology_update = true;
-+	WRITE_ONCE(amd_pstate_cas_initialized, true);
++
++	if (!amd_pstate_cas_active())
++		return;
++
++	__amd_pstate_set_cpu_capacity(cpudata, false);
++	if (notify)
++		sched_set_topology_updated();
++}
++
++static void amd_pstate_remove_cpu_capacity(struct amd_cpudata *cpudata)
++{
++	guard(mutex)(&sched_domains_mutex);
++
++	if (!amd_pstate_cas_active())
++		return;
++
++	if (READ_ONCE(cpudata->max_freq) == amd_pstate_ref_freq_khz &&
++	    amd_pstate_update_ref(cpudata->cpu))
++		__amd_pstate_set_cpu_capacity(NULL, true);
 +}
 +
  static void amd_pstate_update_limits(struct cpufreq_policy *policy)
  {
  	struct amd_cpudata *cpudata;
-@@ -1043,6 +1108,7 @@ static int amd_pstate_init_freq(struct amd_cpudata *cpudata)
- 	u32 min_freq, max_freq, nominal_freq, lowest_nonlinear_freq;
- 	struct cppc_perf_caps cppc_perf;
- 	union perf_cached perf;
-+	bool highest_freq_available;
- 	int ret;
+@@ -1186,6 +1329,8 @@ static int amd_pstate_cpu_init(struct cpufreq_policy *policy)
+ 	if (!current_pstate_driver->adjust_perf)
+ 		current_pstate_driver->adjust_perf = amd_pstate_adjust_perf;
  
- 	ret = cppc_get_perf_caps(cpudata->cpu, &cppc_perf);
-@@ -1069,6 +1135,7 @@ static int amd_pstate_init_freq(struct amd_cpudata *cpudata)
- 
- 	/* try to look up from BIOS/quirk first, fall back to (nominal_freq * highest_perf)/nominal_perf */
- 	max_freq = amd_get_max_frequency(cpudata->cpu) * 1000;
-+	highest_freq_available = !!max_freq;
- 	if (!max_freq)
- 		max_freq = perf_to_freq(perf, nominal_freq, perf.highest_perf);
- 	WRITE_ONCE(cpudata->max_freq, max_freq);
-@@ -1100,6 +1167,9 @@ static int amd_pstate_init_freq(struct amd_cpudata *cpudata)
- 			 bios_min_freq, cpudata->cpu);
- 	}
- 
-+	if (amd_pstate_cas)
-+		amd_pstate_set_cpu_capacity(cpudata, highest_freq_available);
++	amd_pstate_set_cpu_capacity(cpudata, true);
 +
  	return 0;
+ 
+ free_cpudata2:
+@@ -1210,6 +1355,7 @@ static void amd_pstate_cpu_exit(struct cpufreq_policy *policy)
+ 	freq_qos_remove_request(&cpudata->req[0]);
+ 	policy->fast_switch_possible = false;
+ 	kfree(cpudata);
++	policy->driver_data = NULL;
  }
  
-@@ -1923,12 +1993,20 @@ static ssize_t prefcore_show(struct device *dev,
+ static int amd_pstate_get_balanced_epp(struct cpufreq_policy *policy)
+@@ -1765,6 +1911,8 @@ static int amd_pstate_register_driver(int mode)
+ 		return ret;
+ 	}
+ 
++	amd_pstate_init_cas();
++
+ 	/* Enable ITMT support once all CPUs have initialized their asym priorities. */
+ 	if (amd_pstate_prefcore)
+ 		sched_set_itmt_support();
+@@ -1923,12 +2071,20 @@ static ssize_t prefcore_show(struct device *dev,
  	return sysfs_emit(buf, "%s\n", str_enabled_disabled(amd_pstate_prefcore));
  }
  
@@ -4979,36 +5316,77 @@ index 4bedfbf..59eb2c4 100644
  	NULL
  };
  
-@@ -2438,12 +2516,23 @@ static int __init amd_pstate_init(void)
+@@ -2050,6 +2206,8 @@ static int amd_pstate_epp_cpu_init(struct cpufreq_policy *policy)
+ 
+ 	current_pstate_driver->adjust_perf = NULL;
+ 
++	amd_pstate_set_cpu_capacity(cpudata, true);
++
+ 	return 0;
+ 
+ free_cpudata1:
+@@ -2149,7 +2307,13 @@ static int amd_pstate_cpu_online(struct cpufreq_policy *policy)
+ 		return ret;
+ 
+ 	cached_floor_perf = freq_to_perf(perf, cpudata->nominal_freq, cpudata->floor_freq);
+-	return amd_pstate_set_floor_perf(policy, cached_floor_perf);
++	ret = amd_pstate_set_floor_perf(policy, cached_floor_perf);
++	if (ret)
++		return ret;
++
++	amd_pstate_set_cpu_capacity(cpudata, false);
++
++	return 0;
+ }
+ 
+ static int amd_pstate_cpu_offline(struct cpufreq_policy *policy)
+@@ -2158,6 +2322,8 @@ static int amd_pstate_cpu_offline(struct cpufreq_policy *policy)
+ 	union perf_cached perf = READ_ONCE(cpudata->perf);
+ 	int ret;
+ 
++	amd_pstate_remove_cpu_capacity(cpudata);
++
+ 	/*
+ 	 * Reset CPPC_REQ MSR to the BIOS value, this will allow us to retain the BIOS specified
+ 	 * min_perf value across kexec reboots. If this CPU is just onlined normally after this, the
+@@ -2255,6 +2421,7 @@ static struct cpufreq_driver amd_pstate_driver = {
+ 	.resume		= amd_pstate_resume,
+ 	.set_boost	= amd_pstate_set_boost,
+ 	.update_limits	= amd_pstate_update_limits,
++	.scale_freq_ref	= amd_pstate_scale_freq_ref,
+ 	.name		= "amd-pstate",
+ };
+ 
+@@ -2270,6 +2437,7 @@ static struct cpufreq_driver amd_pstate_epp_driver = {
+ 	.resume		= amd_pstate_epp_resume,
+ 	.update_limits	= amd_pstate_update_limits,
+ 	.set_boost	= amd_pstate_set_boost,
++	.scale_freq_ref	= amd_pstate_scale_freq_ref,
+ 	.name		= "amd-pstate-epp",
+ };
+ 
+@@ -2438,6 +2606,12 @@ static int __init amd_pstate_init(void)
  			return ret;
  	}
  
-+	amd_pstate_cas = amd_pstate_cas && IS_ENABLED(CONFIG_SMP) &&
-+			cpu_feature_enabled(X86_FEATURE_AMD_HTR_CORES);
++	amd_pstate_prepare_cas();
 +
-+	/* Enable CAS for processors with heterogeneous cores. */
-+	if (amd_pstate_cas)
-+		amd_pstate_cas = amd_pstate_init_cas();
++	if ((cpu_feature_enabled(X86_FEATURE_AMD_WORKLOAD_CLASS) &&
++	     IS_ENABLED(CONFIG_AMD_HFI)) || amd_pstate_cas)
++		amd_pstate_prefcore = false;
 +
  	ret = amd_pstate_register_driver(cppc_state);
  	if (ret) {
  		pr_err("failed to register with return %d\n", ret);
- 		return ret;
- 	}
- 
-+	/* Per-CPU capacities are set during registration; rebuild domains once. */
-+	if (amd_pstate_cas)
-+		rebuild_sched_domains();
-+
- 	dev_root = bus_get_dev_root(&cpu_subsys);
- 	if (dev_root) {
- 		ret = sysfs_create_group(&dev_root->kobj, &amd_pstate_global_attr_group);
-@@ -2484,8 +2573,17 @@ static int __init amd_prefcore_param(char *str)
+@@ -2484,8 +2658,20 @@ static int __init amd_prefcore_param(char *str)
  	return 0;
  }
  
 +static int __init amd_cas_param(char *str)
 +{
++	if (!str)
++		return -EINVAL;
++
 +	if (!strcmp(str, "disable"))
 +		amd_pstate_cas = false;
 +
@@ -21049,6 +21427,23 @@ index e03c7e9..0000000
 -MODULE_AUTHOR("Sven Peter <sven@kernel.org>");
 -MODULE_LICENSE("Dual MIT/GPL");
 -MODULE_DESCRIPTION("Apple SMC driver");
+diff --git a/drivers/net/ethernet/realtek/r8169_main.c b/drivers/net/ethernet/realtek/r8169_main.c
+index 1da64c6..6c18471 100644
+--- a/drivers/net/ethernet/realtek/r8169_main.c
++++ b/drivers/net/ethernet/realtek/r8169_main.c
+@@ -5570,6 +5570,12 @@ static irqreturn_t rtl8169_interrupt_msix(int irq, void *dev_instance)
+ 	rtl8169_disable_hw_interrupt_msix(tp, message_id);
+ 	rtl8169_clear_hw_isr(tp, message_id);
+ 
++	/* The ISR clear is a posted write. Flush it before NAPI looks at the
++	 * descriptors, otherwise it can reach the chip late and wipe the event
++	 * of a descriptor that completed after NAPI had checked it.
++	 */
++	rtl_pci_commit(tp);
++
+ 	napi_schedule(napi);
+ 
+ 	return IRQ_HANDLED;
 diff --git a/drivers/net/wireless/intel/iwlwifi/mld/mac80211.c b/drivers/net/wireless/intel/iwlwifi/mld/mac80211.c
 index e05bdbd..1742cab 100644
 --- a/drivers/net/wireless/intel/iwlwifi/mld/mac80211.c
@@ -21078,6 +21473,286 @@ index 44aa317..d1efcaf 100644
  	/*
  	 * Don't transmit during firmware restart. The firmware is dead,
  	 * so iwl_trans_tx() would return -EIO for each frame. Avoid the
+diff --git a/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.h b/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.h
+index 74e37d7..69dd694 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.h
++++ b/drivers/net/wireless/mediatek/mt76/mt76_connac_mcu.h
+@@ -1099,6 +1099,7 @@ enum {
+ 	MCU_UNI_EVENT_RDD_REPORT = 0x11,
+ 	MCU_UNI_EVENT_ROC = 0x27,
+ 	MCU_UNI_EVENT_MBMC = 0x28,
++	MCU_UNI_EVENT_BA_OFFLOAD = 0x2c,
+ 	MCU_UNI_EVENT_TX_DONE = 0x2d,
+ 	MCU_UNI_EVENT_THERMAL = 0x35,
+ 	MCU_UNI_EVENT_RSSI_MONITOR = 0x41,
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/init.c b/drivers/net/wireless/mediatek/mt76/mt7925/init.c
+index 8c3049b..1c6a06d 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/init.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/init.c
+@@ -267,6 +267,8 @@ int mt7925_register_device(struct mt792x_dev *dev)
+ #endif
+ 	skb_queue_head_init(&dev->phy.scan_event_list);
+ 	skb_queue_head_init(&dev->coredump.msg_list);
++	INIT_WORK(&dev->ba_offload_work, mt7925_ba_offload_work);
++	skb_queue_head_init(&dev->ba_offload_events);
+ 
+ 	INIT_WORK(&dev->reset_work, mt7925_mac_reset_work);
+ 	INIT_WORK(&dev->init_work, mt7925_init_work);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/mac.c b/drivers/net/wireless/mediatek/mt76/mt7925/mac.c
+index 7af996a..fab2de4 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/mac.c
+@@ -867,7 +867,8 @@ mt7925_mac_write_txwi(struct mt76_dev *dev, __le32 *txwi,
+ }
+ EXPORT_SYMBOL_GPL(mt7925_mac_write_txwi);
+ 
+-static void mt7925_tx_check_aggr(struct ieee80211_sta *sta, struct sk_buff *skb,
++static void mt7925_tx_check_aggr(struct mt792x_dev *dev,
++				 struct ieee80211_sta *sta, struct sk_buff *skb,
+ 				 struct mt76_wcid *wcid)
+ {
+ 	struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
+@@ -876,7 +877,7 @@ static void mt7925_tx_check_aggr(struct ieee80211_sta *sta, struct sk_buff *skb,
+ 	bool is_8023;
+ 	u16 fc, tid;
+ 
+-	if (!sta)
++	if (!sta || dev->fw_ba_offload)
+ 		return;
+ 
+ 	link_sta = rcu_dereference(sta->link[wcid->link_id]);
+@@ -1286,7 +1287,7 @@ void mt7925_txwi_free(struct mt792x_dev *dev, struct mt76_txwi_cache *t,
+ 	txwi = (__le32 *)mt76_get_txwi_ptr(mdev, t);
+ 	if (sta) {
+ 		if (likely(t->skb->protocol != cpu_to_be16(ETH_P_PAE)))
+-			mt7925_tx_check_aggr(sta, t->skb, wcid);
++			mt7925_tx_check_aggr(dev, sta, t->skb, wcid);
+ 
+ 		wcid_idx = wcid->idx;
+ 	} else {
+@@ -1694,7 +1695,8 @@ void mt7925_usb_sdio_tx_complete_skb(struct mt76_dev *mdev,
+ 	sta = wcid_to_sta(wcid);
+ 
+ 	if (sta && likely(e->skb->protocol != cpu_to_be16(ETH_P_PAE)))
+-		mt7925_tx_check_aggr(sta, e->skb, wcid);
++		mt7925_tx_check_aggr(container_of(mdev, struct mt792x_dev, mt76),
++				     sta, e->skb, wcid);
+ 	rcu_read_unlock();
+ 
+ 	skb_pull(e->skb, headroom);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7925/mcu.c
+index 153bdec..13ade64 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/mcu.c
+@@ -694,6 +694,18 @@ mt7925_mcu_uni_rx_unsolicited_event(struct mt792x_dev *dev,
+ 	case MCU_UNI_EVENT_TX_DONE:
+ 		mt7925_mcu_tx_done_event(dev, skb);
+ 		break;
++	case MCU_UNI_EVENT_BA_OFFLOAD:
++		/* The firmware negotiates block ack itself and keeps the
++		 * peer's block ack frames, so a TX session started by mac80211
++		 * would replace the firmware's at the peer and then time out.
++		 */
++		dev->fw_ba_offload = true;
++		if (test_bit(MT76_STATE_RUNNING, &dev->mphy.state)) {
++			skb_queue_tail(&dev->ba_offload_events, skb);
++			ieee80211_queue_work(mt76_hw(dev), &dev->ba_offload_work);
++			return;
++		}
++		break;
+ 	case MCU_UNI_EVENT_BSS_BEACON_LOSS:
+ 		mt7925_mcu_connection_loss_event(dev, skb);
+ 		break;
+@@ -713,6 +725,88 @@ mt7925_mcu_uni_rx_unsolicited_event(struct mt792x_dev *dev,
+ 	dev_kfree_skb(skb);
+ }
+ 
++static void
++mt7925_mcu_ba_offload_rx(struct mt792x_dev *dev, struct tlv *tlv)
++{
++	struct mt7925_mcu_rx_addba_tlv *addba = (void *)tlv;
++	struct mt7925_mcu_rx_delba_tlv *delba = (void *)tlv;
++	u16 tag = le16_to_cpu(tlv->tag), len = le16_to_cpu(tlv->len);
++	struct mt76_wcid *wcid;
++	u16 idx;
++	u8 tid;
++
++	if (tag == UNI_EVENT_BA_OFFLOAD_RX_ADDBA && len >= sizeof(*addba)) {
++		idx = le16_to_cpu(addba->wlan_idx);
++		tid = addba->tid;
++	} else if (tag == UNI_EVENT_BA_OFFLOAD_RX_DELBA &&
++		   len >= sizeof(*delba)) {
++		idx = le16_to_cpu(delba->wlan_idx);
++		tid = delba->tid;
++	} else {
++		return;
++	}
++
++	if (idx >= MT76_N_WCIDS || tid >= IEEE80211_NUM_TIDS)
++		return;
++
++	mt792x_mutex_acquire(dev);
++	wcid = rcu_dereference_protected(dev->mt76.wcid[idx],
++					 lockdep_is_held(&dev->mt76.mutex));
++	if (wcid && wcid->sta) {
++		struct mt792x_link_sta *mlink;
++
++		/* Reorder on the station's default link, as ampdu_action does */
++		mlink = container_of(wcid, struct mt792x_link_sta, wcid);
++		wcid = &mlink->sta->deflink.wcid;
++
++		if (tag == UNI_EVENT_BA_OFFLOAD_RX_ADDBA)
++			mt76_rx_aggr_start(&dev->mt76, wcid, tid,
++					   le16_to_cpu(addba->ssn) >> 4,
++					   le16_to_cpu(addba->win_size));
++		else
++			mt76_rx_aggr_stop(&dev->mt76, wcid, tid);
++	}
++	mt792x_mutex_release(dev);
++}
++
++static void
++mt7925_mcu_ba_offload_event(struct mt792x_dev *dev, struct sk_buff *skb)
++{
++	struct tlv *tlv;
++	u32 tlv_len;
++
++	if (!skb_pull(skb, sizeof(struct mt7925_mcu_rxd) + 4))
++		return;
++
++	tlv_len = skb->len;
++	tlv = (struct tlv *)skb->data;
++
++	while (tlv_len >= sizeof(*tlv) &&
++	       le16_to_cpu(tlv->len) >= sizeof(*tlv) &&
++	       le16_to_cpu(tlv->len) <= tlv_len) {
++		mt7925_mcu_ba_offload_rx(dev, tlv);
++
++		tlv_len -= le16_to_cpu(tlv->len);
++		tlv = (struct tlv *)((u8 *)tlv + le16_to_cpu(tlv->len));
++	}
++}
++
++/* The firmware reports the receive block ack sessions it agreed to and
++ * tore down. mac80211 never saw those ADDBA requests, so start and stop
++ * the reordering here instead.
++ */
++void mt7925_ba_offload_work(struct work_struct *work)
++{
++	struct mt792x_dev *dev = container_of(work, struct mt792x_dev,
++					      ba_offload_work);
++	struct sk_buff *skb;
++
++	while ((skb = skb_dequeue(&dev->ba_offload_events))) {
++		mt7925_mcu_ba_offload_event(dev, skb);
++		dev_kfree_skb(skb);
++	}
++}
++
+ void mt7925_mcu_rx_event(struct mt792x_dev *dev, struct sk_buff *skb)
+ {
+ 	struct mt7925_mcu_rxd *rxd = (struct mt7925_mcu_rxd *)skb->data;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/mcu.h b/drivers/net/wireless/mediatek/mt76/mt7925/mcu.h
+index 11f9eac..b719565 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/mcu.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/mcu.h
+@@ -41,6 +41,32 @@ struct mt7925_mcu_rxd {
+ 	u8 tlv[];
+ };
+ 
++enum {
++	UNI_EVENT_BA_OFFLOAD_RX_ADDBA = 0,
++	UNI_EVENT_BA_OFFLOAD_RX_DELBA = 1,
++	UNI_EVENT_BA_OFFLOAD_TX_ADDBA = 2,
++};
++
++struct mt7925_mcu_rx_addba_tlv {
++	__le16 tag;
++	__le16 len;
++	__le16 wlan_idx;
++	__le16 win_size;
++	__le16 timeout;
++	__le16 ssn;	/* sequence control, the SSN in bits 4-15 */
++	u8 token;
++	u8 tid;
++	u8 rsv[2];
++} __packed;
++
++struct mt7925_mcu_rx_delba_tlv {
++	__le16 tag;
++	__le16 len;
++	__le16 wlan_idx;
++	u8 tid;
++	u8 rsv;
++} __packed;
++
+ struct mt7925_mcu_uni_event {
+ 	u8 cid;
+ 	u8 pad[3];
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/mt7925.h b/drivers/net/wireless/mediatek/mt76/mt7925/mt7925.h
+index 636efe0..f165293 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/mt7925.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/mt7925.h
+@@ -368,6 +368,7 @@ void mt7925_mcu_set_suspend_iter(void *priv, u8 *mac,
+ void mt7925_connac_mcu_set_suspend_iter(void *priv, u8 *mac,
+ 					struct ieee80211_vif *vif);
+ void mt7925_set_ipv6_ns_work(struct work_struct *work);
++void mt7925_ba_offload_work(struct work_struct *work);
+ void mt7925_nan_deferred_work(struct work_struct *work);
+ 
+ int mt7925_mcu_set_sniffer(struct mt792x_dev *dev, struct ieee80211_vif *vif,
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/pci.c b/drivers/net/wireless/mediatek/mt76/mt7925/pci.c
+index 0d477dc..5a92b31 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/pci.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/pci.c
+@@ -108,6 +108,8 @@ static void mt7925e_unregister_device(struct mt792x_dev *dev)
+ 	mt76_unregister_device(&dev->mt76);
+ 	set_bit(MT76_REMOVED, &dev->mphy.state);
+ 	cancel_work_sync(&dev->reset_work);
++	cancel_work_sync(&dev->ba_offload_work);
++	skb_queue_purge(&dev->ba_offload_events);
+ 	mt76_for_each_q_rx(&dev->mt76, i)
+ 		napi_disable(&dev->mt76.napi[i]);
+ 	cancel_delayed_work_sync(&pm->ps_work);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/usb.c b/drivers/net/wireless/mediatek/mt76/mt7925/usb.c
+index f97f787..be59c30 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/usb.c
+@@ -364,8 +364,11 @@ static void mt7925u_disconnect(struct usb_interface *usb_intf)
+ 	/* mt792xu_disconnect() ends in mt76_free_device(), so the work has to
+ 	 * go before it rather than after mt76_unregister_device() as on PCI.
+ 	 */
+-	if (dev)
++	if (dev) {
+ 		cancel_work_sync(&dev->nan_deferred_work);
++		cancel_work_sync(&dev->ba_offload_work);
++		skb_queue_purge(&dev->ba_offload_events);
++	}
+ 
+ 	mt792xu_disconnect(usb_intf);
+ }
+diff --git a/drivers/net/wireless/mediatek/mt76/mt792x.h b/drivers/net/wireless/mediatek/mt76/mt792x.h
+index a7d71e0..81bd3d6 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt792x.h
++++ b/drivers/net/wireless/mediatek/mt76/mt792x.h
+@@ -316,6 +316,7 @@ struct mt792x_dev {
+ 	bool hif_resumed:1;
+ 	bool regd_change:1;
+ 	bool skip_wpdma_reinit:1;
++	bool fw_ba_offload;
+ 	wait_queue_head_t wait;
+ 
+ 	struct work_struct init_work;
+@@ -336,6 +337,9 @@ struct mt792x_dev {
+ 	/* IPv6 addresses for WoWLAN */
+ 	struct sk_buff_head ipv6_ns_list;
+ 
++	struct work_struct ba_offload_work;
++	struct sk_buff_head ba_offload_events;
++
+ 	enum environment_cap country_ie_env;
+ 	u32 backup_l1;
+ 	u32 backup_l2;
 diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
 index d4cb240..2019975 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.h
@@ -21194,6 +21869,19 @@ index bdf9bcf..ca180e9 100644
  	rtw89_decode_chan_idx(rtwdev, chan_idx, &ch, &band);
  	status->freq = ieee80211_channel_to_frequency(ch, band);
  	status->band = band;
+diff --git a/drivers/nvme/host/pci.c b/drivers/nvme/host/pci.c
+index f58fe6e..5aef4db 100644
+--- a/drivers/nvme/host/pci.c
++++ b/drivers/nvme/host/pci.c
+@@ -4505,6 +4505,8 @@ static const struct pci_device_id nvme_id_table[] = {
+ 		.driver_data = NVME_QUIRK_DISABLE_WRITE_ZEROES, },
+ 	{ PCI_DEVICE(0x2646, 0x501E),   /* KINGSTON OM3PGP4xxxxQ OS21011 NVMe SSD */
+ 		.driver_data = NVME_QUIRK_DISABLE_WRITE_ZEROES, },
++	{ PCI_DEVICE(0x2646, 0x5028),   /* Kingston NV3 */
++		.driver_data = NVME_QUIRK_DMAPOOL_ALIGN_512, },
+ 	{ PCI_DEVICE(0x2646, 0x502F),   /* KINGSTON OM3SGP4xxxxK NVMe SSD */
+ 		.driver_data = NVME_QUIRK_DISABLE_WRITE_ZEROES, },
+ 	{ PCI_DEVICE(0x1f40, 0x1202),   /* Netac Technologies Co. NV3000 NVMe SSD */
 diff --git a/drivers/pci/Kconfig b/drivers/pci/Kconfig
 index 0c74085..f2f3f79 100644
 --- a/drivers/pci/Kconfig
@@ -21877,19 +22565,18 @@ index 2290572..eb504b7 100644
  
  # ASUS
 diff --git a/drivers/platform/x86/amd/hfi/hfi.c b/drivers/platform/x86/amd/hfi/hfi.c
-index 86a7f43..b687861 100644
+index 86a7f43..73e5320 100644
 --- a/drivers/platform/x86/amd/hfi/hfi.c
 +++ b/drivers/platform/x86/amd/hfi/hfi.c
-@@ -29,6 +29,8 @@
+@@ -27,6 +27,7 @@
+ #include <linux/topology.h>
+ #include <linux/workqueue.h>
  
++#include <asm/amd/amd-pstate.h>
  #include <asm/cpu_device_id.h>
  
-+#include <linux/amd-pstate.h>
-+
  #include <acpi/pcc.h>
- #include <acpi/cppc_acpi.h>
- 
-@@ -536,6 +538,12 @@ static int __init amd_hfi_init(void)
+@@ -536,6 +537,12 @@ static int __init amd_hfi_init(void)
  	    !cpu_feature_enabled(X86_FEATURE_AMD_WORKLOAD_CLASS))
  		return -ENODEV;
  
@@ -21902,6 +22589,15 @@ index 86a7f43..b687861 100644
  	ret = platform_driver_register(&amd_hfi_driver);
  	if (ret)
  		pr_err("failed to register HFI driver\n");
+@@ -547,7 +554,7 @@ static __exit void amd_hfi_exit(void)
+ {
+ 	platform_driver_unregister(&amd_hfi_driver);
+ }
+-module_init(amd_hfi_init);
++late_initcall(amd_hfi_init);
+ module_exit(amd_hfi_exit);
+ 
+ MODULE_LICENSE("GPL");
 diff --git a/drivers/platform/x86/apple-gmux.c b/drivers/platform/x86/apple-gmux.c
 index 9c728ac..656191d 100644
 --- a/drivers/platform/x86/apple-gmux.c
@@ -39293,26 +39989,6 @@ index 6e3eccc..9d06c6a 100644
  };
  
  /**
-diff --git b/include/linux/amd-pstate.h b/include/linux/amd-pstate.h
-new file mode 100644
-index 0000000..eb750ab
---- /dev/null
-+++ b/include/linux/amd-pstate.h
-@@ -0,0 +1,14 @@
-+/* SPDX-License-Identifier: GPL-2.0-or-later */
-+/*
-+ * Public interface for the AMD P-state driver.
-+ */
-+#ifndef __LINUX_AMD_PSTATE_H__
-+#define __LINUX_AMD_PSTATE_H__
-+
-+#if IS_ENABLED(CONFIG_X86_AMD_PSTATE)
-+bool amd_pstate_cas_active(void);
-+#else
-+static inline bool amd_pstate_cas_active(void) { return false; }
-+#endif
-+
-+#endif /* __LINUX_AMD_PSTATE_H__ */
 diff --git a/include/linux/hid.h b/include/linux/hid.h
 index 8d17b74..e5522bb 100644
 --- a/include/linux/hid.h
@@ -39678,7 +40354,7 @@ index cc09ecc..29fd7b2 100644
  	static inline int apple_smc_read_##type(struct apple_smc *smc, smc_key key, type *p) \
  	{ \
 diff --git a/include/linux/mm_inline.h b/include/linux/mm_inline.h
-index 71fa059..ccab196 100644
+index 71fa059..9de903a 100644
 --- a/include/linux/mm_inline.h
 +++ b/include/linux/mm_inline.h
 @@ -9,6 +9,7 @@
@@ -39713,10 +40389,14 @@ index 71fa059..ccab196 100644
  static __always_inline void update_lru_size(struct lruvec *lruvec,
  				enum lru_list lru, enum zone_type zid,
  				long nr_pages)
-@@ -106,6 +124,22 @@ static __always_inline enum lru_list folio_lru_list(const struct folio *folio)
+@@ -106,6 +124,26 @@ static __always_inline enum lru_list folio_lru_list(const struct folio *folio)
  	return lru;
  }
  
++/* no limit on that side of the seq range for lru_gen_add_folio() */
++#define MIN_SEQ_UNBOUNDED	0UL
++#define MAX_SEQ_UNBOUNDED	ULONG_MAX
++
 +/**
 + * lru_get_gen_flags - Return the LRU generation number from folio flags.
 + * @flags: folio flags
@@ -39736,7 +40416,7 @@ index 71fa059..ccab196 100644
  #ifdef CONFIG_LRU_GEN
  
  static inline bool lru_gen_switching(void)
-@@ -145,12 +179,14 @@ static inline int lru_hist_from_seq(unsigned long seq)
+@@ -145,12 +183,14 @@ static inline int lru_hist_from_seq(unsigned long seq)
  	return seq % NR_HIST_GENS;
  }
  
@@ -39756,7 +40436,7 @@ index 71fa059..ccab196 100644
  }
  
  /**
-@@ -167,42 +203,36 @@ static inline void lru_set_gen_flags(unsigned long *flags, int gen)
+@@ -167,42 +207,36 @@ static inline void lru_set_gen_flags(unsigned long *flags, int gen)
  	*flags |= (gen + 1UL) << LRU_GEN_PGOFF;
  }
  
@@ -39816,7 +40496,7 @@ index 71fa059..ccab196 100644
  }
  
  /**
-@@ -211,54 +241,124 @@ static inline void lru_set_refs_flags(unsigned long *flags, unsigned int refs)
+@@ -211,54 +245,124 @@ static inline void lru_set_refs_flags(unsigned long *flags, unsigned int refs)
   *
   * Reads the LRU referenced count set by lru_set_refs_flags().
   */
@@ -39962,7 +40642,7 @@ index 71fa059..ccab196 100644
  	struct lru_gen_folio *lrugen = &lruvec->lrugen;
  
  	VM_WARN_ON_ONCE(old_gen != -1 && old_gen >= MAX_NR_GENS);
-@@ -266,82 +366,60 @@ static inline void lru_gen_update_size(struct lruvec *lruvec, struct folio *foli
+@@ -266,95 +370,85 @@ static inline void lru_gen_update_size(struct lruvec *lruvec, struct folio *foli
  	VM_WARN_ON_ONCE(old_gen == -1 && new_gen == -1);
  
  	if (old_gen >= 0)
@@ -40001,8 +40681,9 @@ index 71fa059..ccab196 100644
  }
  
  static inline unsigned long lru_gen_folio_seq(const struct lruvec *lruvec,
- 					      const struct folio *folio,
- 					      bool reclaiming)
+-					      const struct folio *folio,
+-					      bool reclaiming)
++					      const struct folio *folio)
  {
 -	int gen;
 +	int age;
@@ -40027,17 +40708,16 @@ index 71fa059..ccab196 100644
 +	 * +------------------------------------------+------------------------------------------+
 +	 * | PG_active (set at isolation or refault)  |                                          |
 +	 * +--------------------+---------------------+--------------------+---------------------+
-+	 * |     LRU_REFS_MAX   | LRU_REFS_WORKINGSET |    LRU_REFS_MAX    | LRU_REFS_WORKINGSET |
++	 * |     workingset     |                     |     workingset     |                     |
 +	 * +------------------------------------------+------------------------------------------+
 +	 * |<-------------- MIN_NR_GENS ------------->|                                          |
 +	 * |<----------------------------------- MAX_NR_GENS ----------------------------------->|
  	 */
  	if (folio_test_active(folio))
 -		gen = MIN_NR_GENS - folio_test_workingset(folio);
-+		age = MIN_NR_GENS - workingset;
- 	else if (reclaiming)
+-	else if (reclaiming)
 -		gen = MAX_NR_GENS;
-+		age = MAX_NR_GENS;
++		age = MIN_NR_GENS - workingset;
  	else if ((!folio_is_file_lru(folio) && !folio_test_swapcache(folio)) ||
  		 (folio_test_reclaim(folio) &&
  		  (folio_test_dirty(folio) || folio_test_writeback(folio))))
@@ -40051,7 +40731,15 @@ index 71fa059..ccab196 100644
 +	return max(READ_ONCE(lrugen->max_seq) - age + 1, READ_ONCE(lrugen->min_seq[type]));
  }
  
- static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio, bool reclaiming)
+-static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio, bool reclaiming)
++/*
++ * Cap the seq to [min_seq, max_seq], see MIN_SEQ_UNBOUNDED and
++ * MAX_SEQ_UNBOUNDED for no limit. tail only picks which end of the list
++ * the folio is added to.
++ */
++static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio,
++				     unsigned long min_seq, unsigned long max_seq,
++				     bool tail)
  {
  	unsigned long seq;
  	unsigned long flags;
@@ -40070,7 +40758,11 @@ index 71fa059..ccab196 100644
  
  	if (folio_test_unevictable(folio) || !lrugen->enabled)
  		return false;
-@@ -350,9 +428,15 @@ static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio,
+ 
+-	seq = lru_gen_folio_seq(lruvec, folio, reclaiming);
++	seq = lru_gen_folio_seq(lruvec, folio);
++	seq = max(seq, min(min_seq, lrugen->max_seq));
++	seq = min(seq, max_seq);
  	gen = lru_gen_from_seq(seq);
  	flags = (gen + 1UL) << LRU_GEN_PGOFF;
  	/* see the comment on MIN_NR_GENS about PG_active */
@@ -40086,9 +40778,12 @@ index 71fa059..ccab196 100644
  
 -	lru_gen_update_size(lruvec, folio, -1, gen);
  	/* for folio_rotate_reclaimable() */
- 	if (reclaiming)
+-	if (reclaiming)
++	if (tail)
  		list_add_tail(&folio->lru, &lrugen->folios[gen][type][zone]);
-@@ -364,40 +448,41 @@ static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio,
+ 	else
+ 		list_add(&folio->lru, &lrugen->folios[gen][type][zone]);
+@@ -364,40 +458,41 @@ static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio,
  
  static inline bool lru_gen_del_folio(struct lruvec *lruvec, struct folio *folio, bool reclaiming)
  {
@@ -40154,7 +40849,18 @@ index 71fa059..ccab196 100644
  #else /* !CONFIG_LRU_GEN */
  
  static inline bool lru_gen_enabled(void)
-@@ -424,13 +509,83 @@ static inline bool lru_gen_del_folio(struct lruvec *lruvec, struct folio *folio,
+@@ -415,7 +510,9 @@ static inline bool lru_gen_in_fault(void)
+ 	return false;
+ }
+ 
+-static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio, bool reclaiming)
++static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio,
++				     unsigned long min_seq, unsigned long max_seq,
++				     bool tail)
+ {
+ 	return false;
+ }
+@@ -424,13 +521,83 @@ static inline bool lru_gen_del_folio(struct lruvec *lruvec, struct folio *folio,
  {
  	return false;
  }
@@ -40242,7 +40948,31 @@ index 71fa059..ccab196 100644
  
  static __always_inline
  void lruvec_add_folio(struct lruvec *lruvec, struct folio *folio)
-@@ -669,6 +824,18 @@ static inline bool vma_has_recency(const struct vm_area_struct *vma)
+@@ -439,7 +606,7 @@ void lruvec_add_folio(struct lruvec *lruvec, struct folio *folio)
+ 
+ 	VM_WARN_ON_ONCE_FOLIO(!folio_matches_lruvec(folio, lruvec), folio);
+ 
+-	if (lru_gen_add_folio(lruvec, folio, false))
++	if (lru_gen_add_folio(lruvec, folio, MIN_SEQ_UNBOUNDED, MAX_SEQ_UNBOUNDED, false))
+ 		return;
+ 
+ 	update_lru_size(lruvec, lru, folio_zonenum(folio),
+@@ -455,8 +622,13 @@ void lruvec_add_folio_tail(struct lruvec *lruvec, struct folio *folio)
+ 
+ 	VM_WARN_ON_ONCE_FOLIO(!folio_matches_lruvec(folio, lruvec), folio);
+ 
+-	if (lru_gen_add_folio(lruvec, folio, true))
++#ifdef CONFIG_LRU_GEN
++	/* the tail of the LRU is the tail of the oldest gen */
++	if (lru_gen_add_folio(lruvec, folio, MIN_SEQ_UNBOUNDED,
++			      READ_ONCE(lruvec->lrugen.min_seq[folio_is_file_lru(folio)]),
++			      true))
+ 		return;
++#endif
+ 
+ 	update_lru_size(lruvec, lru, folio_zonenum(folio),
+ 			folio_nr_pages(folio));
+@@ -669,6 +841,18 @@ static inline bool vma_has_recency(const struct vm_area_struct *vma)
  
  	return true;
  }
@@ -41448,7 +42178,7 @@ index dcf9b1d..3ad8e6e 100644
  /* See __sched_cgroup_mode_update(). */
  static const char *cgroup_mode_str[] = {
 diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
-index 96e6a3b..c6edc3c 100644
+index 96e6a3b..34c6ec3 100644
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
 @@ -82,10 +82,19 @@ unsigned int sysctl_sched_tunable_scaling = SCHED_TUNABLESCALING_LOG;
@@ -41720,7 +42450,33 @@ index 96e6a3b..c6edc3c 100644
  
  void __sched_cgroup_mode_update(int mode)
  {
-@@ -12250,7 +12278,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
+@@ -11992,6 +12020,17 @@ static inline bool sched_asym(struct sched_domain *sd, int dst_cpu, int src_cpu)
+ 		sched_asym_prefer(dst_cpu, src_cpu);
+ }
+ 
++/*
++ * Newidle scans within the LLC bypass NI_RANDOM. Leave priority-only
++ * pushes to periodic and NOHZ idle balancing so short idle gaps don't
++ * trigger a stop on another CPU.
++ */
++static inline bool newidle_skip_asym_push(struct lb_env *env)
++{
++	return env->idle == CPU_NEWLY_IDLE && (env->sd->flags & SD_SHARE_LLC) &&
++	       !sched_feat(NI_ASYM_PUSH);
++}
++
+ /**
+  * sched_group_asym - Check if the destination CPU can do asym_packing balance
+  * @env:	The load balancing environment
+@@ -12236,6 +12275,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
+ {
+ 	int i, nr_running, local_group, sd_flags = env->sd->flags;
+ 	bool balancing_at_rd = !env->sd->parent;
++	bool waiting = false;
+ 
+ 	memset(sgs, 0, sizeof(*sgs));
+ 
+@@ -12250,7 +12290,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
  		sgs->group_runnable += cpu_runnable(rq);
  		sgs->sum_h_nr_running += rq->cfs.h_nr_runnable;
  
@@ -41729,7 +42485,31 @@ index 96e6a3b..c6edc3c 100644
  		sgs->sum_nr_running += nr_running;
  
  		if (cpu_overutilized(i))
-@@ -12514,6 +12542,13 @@ has_spare:
+@@ -12283,6 +12323,9 @@ static inline void update_sg_lb_stats(struct lb_env *env,
+ 		if (balancing_at_rd && nr_running > 1)
+ 			*sg_overloaded = 1;
+ 
++		if (nr_running > 1 && rq->cfs.h_nr_runnable)
++			waiting = true;
++
+ #ifdef CONFIG_NUMA_BALANCING
+ 		/* Only fbq_classify_group() uses this to classify NUMA groups */
+ 		if (sd_flags & SD_NUMA) {
+@@ -12326,8 +12369,12 @@ static inline void update_sg_lb_stats(struct lb_env *env,
+ 	sgs->group_weight = group->group_weight;
+ 
+ 	if (!local_group) {
+-		/* Check if dst CPU is idle and preferred to this group */
++		/*
++		 * Without priority pushes, a group with one task per busy
++		 * CPU must not hide a group with work we can pull.
++		 */
+ 		if (env->idle && sgs->sum_h_nr_running &&
++		    (waiting || !newidle_skip_asym_push(env)) &&
+ 		    sched_group_asym(env, sgs, group))
+ 			sgs->group_asym_packing = 1;
+ 
+@@ -12514,6 +12561,13 @@ has_spare:
  #ifdef CONFIG_NUMA_BALANCING
  static inline enum fbq_type fbq_classify_group(struct sg_lb_stats *sgs)
  {
@@ -41743,7 +42523,7 @@ index 96e6a3b..c6edc3c 100644
  	if (sgs->sum_h_nr_running > sgs->nr_numa_running)
  		return regular;
  	if (sgs->sum_h_nr_running > sgs->nr_preferred_running)
-@@ -12523,6 +12558,8 @@ static inline enum fbq_type fbq_classify_group(struct sg_lb_stats *sgs)
+@@ -12523,6 +12577,8 @@ static inline enum fbq_type fbq_classify_group(struct sg_lb_stats *sgs)
  
  static inline enum fbq_type fbq_classify_rq(struct rq *rq)
  {
@@ -41752,7 +42532,7 @@ index 96e6a3b..c6edc3c 100644
  	if (rq->nr_running > rq->nr_numa_running)
  		return regular;
  	if (rq->nr_running > rq->nr_preferred_running)
-@@ -12824,17 +12861,20 @@ sched_balance_find_dst_group(struct sched_domain *sd, struct task_struct *p, int
+@@ -12824,17 +12880,20 @@ sched_balance_find_dst_group(struct sched_domain *sd, struct task_struct *p, int
  		if (sd->flags & SD_NUMA) {
  			int imb_numa_nr = sd->imb_numa_nr;
  #ifdef CONFIG_NUMA_BALANCING
@@ -41779,7 +42559,7 @@ index 96e6a3b..c6edc3c 100644
  #endif /* CONFIG_NUMA_BALANCING */
  			/*
  			 * Otherwise, keep the task close to the wakeup source
-@@ -13117,7 +13157,8 @@ static inline void calculate_imbalance(struct lb_env *env, struct sd_lb_stats *s
+@@ -13117,7 +13176,8 @@ static inline void calculate_imbalance(struct lb_env *env, struct sd_lb_stats *s
  			return;
  		}
  
@@ -41789,7 +42569,34 @@ index 96e6a3b..c6edc3c 100644
  			/*
  			 * When prefer sibling, evenly spread running tasks on
  			 * groups.
-@@ -13815,12 +13856,15 @@ redo:
+@@ -13558,16 +13618,21 @@ asym_active_balance(struct lb_env *env)
+ 	/*
+ 	 * ASYM_PACKING needs to force migrate tasks from busy but lower
+ 	 * priority CPUs in order to pack all tasks in the highest priority
+-	 * CPUs. When done between cores, do it only if the whole core if the
+-	 * whole core is idle.
++	 * CPUs. When balancing between cores, require the entire
++	 * destination core to be idle.
+ 	 *
+ 	 * If @env::src_cpu is an SMT core with busy siblings, let
+ 	 * the lower priority @env::dst_cpu help it. Do not follow
+ 	 * CPU priority.
+ 	 */
+-	return env->idle && sched_use_asym_prio(env->sd, env->dst_cpu) &&
+-	       (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
+-		!sched_use_asym_prio(env->sd, env->src_cpu));
++	if (!env->idle || !sched_use_asym_prio(env->sd, env->dst_cpu))
++		return false;
++
++	if (!newidle_skip_asym_push(env) &&
++	    sched_asym_prefer(env->dst_cpu, env->src_cpu))
++		return true;
++
++	return !sched_use_asym_prio(env->sd, env->src_cpu);
+ }
+ 
+ static inline bool
+@@ -13815,12 +13880,15 @@ redo:
  		 * still unbalanced. ld_moved simply stays zero, so it is
  		 * correctly treated as an imbalance.
  		 */
@@ -41807,7 +42614,7 @@ index 96e6a3b..c6edc3c 100644
  		/*
  		 * cur_ld_moved - load moved in current iteration
  		 * ld_moved     - cumulative load moved across iterations
-@@ -14187,7 +14231,7 @@ static inline void update_newidle_stats(struct sched_domain *sd, unsigned int su
+@@ -14187,7 +14255,7 @@ static inline void update_newidle_stats(struct sched_domain *sd, unsigned int su
  	sd->newidle_call++;
  	sd->newidle_success += success;
  
@@ -41816,7 +42623,7 @@ index 96e6a3b..c6edc3c 100644
  		u64 now = sched_clock();
  		s64 delta = now - sd->newidle_stamp;
  		sd->newidle_stamp = now;
-@@ -14200,18 +14244,18 @@ static inline void update_newidle_stats(struct sched_domain *sd, unsigned int su
+@@ -14200,18 +14268,18 @@ static inline void update_newidle_stats(struct sched_domain *sd, unsigned int su
  			/*
  			 * ratio  delta   freq
  			 *
@@ -41842,7 +42649,7 @@ index 96e6a3b..c6edc3c 100644
  		sd->newidle_call /= 2;
  		sd->newidle_success /= 2;
  	}
-@@ -14938,19 +14982,38 @@ static int sched_balance_newidle(struct rq *this_rq, struct rq_flags *rf)
+@@ -14938,19 +15006,38 @@ static int sched_balance_newidle(struct rq *this_rq, struct rq_flags *rf)
  		if (sd->flags & SD_BALANCE_NEWIDLE) {
  			unsigned int weight = 1;
  
@@ -41888,15 +42695,18 @@ index 96e6a3b..c6edc3c 100644
  
  			pulled_task = sched_balance_rq(this_cpu, this_rq,
 diff --git a/kernel/sched/features.h b/kernel/sched/features.h
-index 8f0dee8..e529ff1 100644
+index 8f0dee8..6657606 100644
 --- a/kernel/sched/features.h
 +++ b/kernel/sched/features.h
-@@ -141,4 +141,4 @@ SCHED_FEAT(LATENCY_WARN, false)
+@@ -141,4 +141,7 @@ SCHED_FEAT(LATENCY_WARN, false)
   * Do newidle balancing proportional to its success rate using randomization.
   */
  SCHED_FEAT(NI_RANDOM, true)
 -SCHED_FEAT(NI_RATE, true)
 +SCHED_FEAT(NI_RATE, false)
++
++/* Let newidle push running tasks to higher-priority CPUs within the LLC. */
++SCHED_FEAT(NI_ASYM_PUSH, false)
 diff --git a/kernel/sched/sched.h b/kernel/sched/sched.h
 index 804c703..2c0a5e3 100644
 --- a/kernel/sched/sched.h
@@ -42322,7 +43132,7 @@ index 5895c9a..1d968a8 100644
  #include <linux/syscalls.h>
  #include <linux/mman.h>
 diff --git a/mm/folio.c b/mm/folio.c
-index 7a3394e..24cdac4 100644
+index 7a3394e..367627e 100644
 --- a/mm/folio.c
 +++ b/mm/folio.c
 @@ -376,66 +376,6 @@ static void __lru_cache_activate_folio(struct folio *folio)
@@ -42448,16 +43258,44 @@ index 7a3394e..24cdac4 100644
  
  	if (folio_test_writeback(folio) || folio_test_dirty(folio)) {
  		/*
-@@ -608,7 +534,7 @@ static void lru_deactivate(struct lruvec *lruvec, struct folio *folio)
+@@ -599,6 +525,25 @@ static void lru_deactivate_file(struct lruvec *lruvec, struct folio *folio)
+ 	}
+ }
+ 
++#ifdef CONFIG_LRU_GEN
++/* with MGLRU, add the folio to the head of the oldest generation */
++static inline void lruvec_add_deactivated_folio(struct lruvec *lruvec,
++						struct folio *folio)
++{
++	int type = folio_is_file_lru(folio);
++	unsigned long seq = lruvec->lrugen.min_seq[type];
++
++	if (!lru_gen_add_folio(lruvec, folio, MIN_SEQ_UNBOUNDED, seq, false))
++		lruvec_add_folio(lruvec, folio);
++}
++#else
++static inline void lruvec_add_deactivated_folio(struct lruvec *lruvec,
++						struct folio *folio)
++{
++	lruvec_add_folio(lruvec, folio);
++}
++#endif
++
+ static void lru_deactivate(struct lruvec *lruvec, struct folio *folio)
+ {
+ 	long nr_pages = folio_nr_pages(folio);
+@@ -608,8 +553,8 @@ static void lru_deactivate(struct lruvec *lruvec, struct folio *folio)
  
  	lruvec_del_folio(lruvec, folio);
  	folio_clear_active(folio);
 -	folio_clear_referenced(folio);
+-	lruvec_add_folio(lruvec, folio);
 +	folio_reset_lru_refs(folio);
- 	lruvec_add_folio(lruvec, folio);
++	lruvec_add_deactivated_folio(lruvec, folio);
  
  	__count_vm_events(PGDEACTIVATE, nr_pages);
-@@ -623,10 +549,9 @@ static void lru_lazyfree(struct lruvec *lruvec, struct folio *folio)
+ 	count_memcg_events(lruvec_memcg(lruvec), PGDEACTIVATE, nr_pages);
+@@ -623,10 +568,9 @@ static void lru_lazyfree(struct lruvec *lruvec, struct folio *folio)
  	    folio_test_swapcache(folio) || folio_test_unevictable(folio))
  		return;
  
@@ -42469,7 +43307,7 @@ index 7a3394e..24cdac4 100644
  	/*
  	 * Lazyfree folios are clean anonymous folios.  They have
  	 * the swapbacked flag cleared, to distinguish them from normal
-@@ -697,7 +622,7 @@ void deactivate_file_folio(struct folio *folio)
+@@ -697,7 +641,7 @@ void deactivate_file_folio(struct folio *folio)
  	if (folio_test_unevictable(folio) || !folio_test_lru(folio))
  		return;
  
@@ -42478,7 +43316,7 @@ index 7a3394e..24cdac4 100644
  		return;
  
  	folio_batch_add_and_move(folio, lru_deactivate_file);
-@@ -716,7 +641,7 @@ void folio_deactivate(struct folio *folio)
+@@ -716,7 +660,7 @@ void folio_deactivate(struct folio *folio)
  	if (folio_test_unevictable(folio) || !folio_test_lru(folio))
  		return;
  
@@ -42661,10 +43499,19 @@ index ebb4ce7..073e09c 100644
  					folio_putback_lru(folio);
  				else
 diff --git a/mm/memcontrol.c b/mm/memcontrol.c
-index ec5acc3..3a3629c 100644
+index ec5acc3..01a2a89 100644
 --- a/mm/memcontrol.c
 +++ b/mm/memcontrol.c
-@@ -564,11 +564,10 @@ unsigned long lruvec_page_state_monotonic(const struct lruvec *lruvec,
+@@ -313,6 +313,8 @@ retry:
+ 			lru_gen_reparent_memcg(memcg, parent, nid);
+ 		} else {
+ 			lru_reparent_memcg(memcg, parent, nid);
++			/* MGLRU may have left nr_pages[] behind */
++			lru_gen_reparent_memcg(memcg, parent, nid);
+ 		}
+ 
+ 		objcg = __memcg_reparent_objcgs(memcg, parent, nid);
+@@ -564,11 +566,10 @@ unsigned long lruvec_page_state_monotonic(const struct lruvec *lruvec,
  	return (unsigned long)READ_ONCE(pn->lruvec_stats->state[i]);
  }
  
@@ -42677,7 +43524,7 @@ index ec5acc3..3a3629c 100644
  	int i;
  
  	if (mem_cgroup_disabled())
-@@ -579,7 +578,14 @@ unsigned long lruvec_page_state_local(const struct lruvec *lruvec,
+@@ -579,7 +580,14 @@ unsigned long lruvec_page_state_local(const struct lruvec *lruvec,
  		return 0;
  
  	pn = container_of_const(lruvec, struct mem_cgroup_per_node, lruvec);
@@ -42693,7 +43540,7 @@ index ec5acc3..3a3629c 100644
  #ifdef CONFIG_SMP
  	if (x < 0)
  		x = 0;
-@@ -598,7 +604,8 @@ void reparent_memcg_lruvec_state_local(struct mem_cgroup *memcg,
+@@ -598,7 +606,8 @@ void reparent_memcg_lruvec_state_local(struct mem_cgroup *memcg,
  	for_each_node(nid) {
  		struct lruvec *child_lruvec = mem_cgroup_lruvec(memcg, NODE_DATA(nid));
  		struct lruvec *parent_lruvec = mem_cgroup_lruvec(parent, NODE_DATA(nid));
@@ -42730,15 +43577,30 @@ index 7d09749..1618efc 100644
  					    thp_swapin_suitable_orders(vmf) | BIT(0),
  					    vmf, NULL, 0);
 diff --git a/mm/migrate.c b/mm/migrate.c
-index 7841968..2da39f7 100644
+index 7841968..ae3c72d 100644
 --- a/mm/migrate.c
 +++ b/mm/migrate.c
-@@ -807,8 +807,6 @@ void folio_migrate_flags(struct folio *newfolio, struct folio *folio)
+@@ -797,9 +797,6 @@ void folio_migrate_flags(struct folio *newfolio, struct folio *folio)
+ {
+ 	int cpupid;
+ 
+-	/* Copy the reference state, including PG_referenced */
+-	folio_migrate_lru_refs(newfolio, folio);
+-
+ 	if (folio_test_uptodate(folio))
+ 		folio_mark_uptodate(newfolio);
+ 	if (folio_test_clear_active(folio)) {
+@@ -807,8 +804,11 @@ void folio_migrate_flags(struct folio *newfolio, struct folio *folio)
  		folio_set_active(newfolio);
  	} else if (folio_test_clear_unevictable(folio))
  		folio_set_unevictable(newfolio);
 -	if (folio_test_workingset(folio))
 -		folio_set_workingset(newfolio);
++	/*
++	 * Copy the reference state, including PG_referenced and PG_workingset,
++	 * after folio_mark_uptodate() to reduce false stall workingset reading.
++	 */
++	folio_migrate_lru_refs(newfolio, folio);
  	if (folio_test_checked(folio))
  		folio_set_checked(newfolio);
  	/*
@@ -42878,7 +43740,7 @@ index d9e36c5..9b98312 100644
  	register_sysctl_init("vm", swap_readahead_sysctl_table);
  }
 diff --git a/mm/vmscan.c b/mm/vmscan.c
-index a44cdbb..27d1deb 100644
+index a44cdbb..4a58e62 100644
 --- a/mm/vmscan.c
 +++ b/mm/vmscan.c
 @@ -218,7 +218,11 @@ static inline void prefetchw_next_lru_folio(struct folio *folio,
@@ -42893,7 +43755,7 @@ index a44cdbb..27d1deb 100644
  
  static int sc_swappiness(struct scan_control *sc, struct mem_cgroup *memcg)
  {
-@@ -932,38 +936,291 @@ enum folio_references {
+@@ -932,38 +936,295 @@ enum folio_references {
  };
  
  #ifdef CONFIG_LRU_GEN
@@ -42970,6 +43832,10 @@ index a44cdbb..27d1deb 100644
 +	struct lruvec *lruvec = NULL;
 +	bool aged = false;
 +
++	/* The active threshold should be above workingset */
++	BUILD_BUG_ON(LRU_REFS_ACTIVATED < LRU_REFS_WORKINGSET);
++	BUILD_BUG_ON(LRU_REFS_WORKINGSET <= LRU_REFS_REFERENCED);
++
 +retry:
 +	old_flags = READ_ONCE(*folio_flags(folio, 0));
 +	do {
@@ -42979,7 +43845,7 @@ index a44cdbb..27d1deb 100644
 +		refs = old_refs + 1;
 +		gen = old_gen;
 +		file = folio_flags_is_file_lru(&old_flags);
-+		if (old_gen < 0)
++		if (old_gen < 0 || (!flags && !old_refs))
 +			goto out;
 +		if (!lruvec) {
 +			lruvec = folio_lruvec_live_get(folio);
@@ -43006,8 +43872,8 @@ index a44cdbb..27d1deb 100644
 +			/* LRU refs counting overflow, bump the gen */
 +			gen = (old_gen + 1) % MAX_NR_GENS;
 +			refs = LRU_REFS_PROTECTED;
-+		} else if (lru_gen_is_old(lruvec, file, old_gen) &&
-+			   lru_refs_is_workingset(refs)) {
++		} else if (lru_refs_is_workingset(refs) &&
++			   lru_gen_is_old(lruvec, file, old_gen)) {
 +			/* Defer eviction of just accessed workingset */
 +			gen = (old_gen + 1) % MAX_NR_GENS;
 +			refs = min(refs, LRU_REFS_PROTECTED);
@@ -43208,7 +44074,7 @@ index a44cdbb..27d1deb 100644
  {
  	return false;
  }
-@@ -998,7 +1255,8 @@ static enum folio_references folio_check_references(struct folio *folio,
+@@ -998,7 +1259,8 @@ static enum folio_references folio_check_references(struct folio *folio,
  		if (!referenced_ptes)
  			return FOLIOREF_RECLAIM;
  
@@ -43218,7 +44084,7 @@ index a44cdbb..27d1deb 100644
  	}
  
  	referenced_folio = folio_test_clear_referenced(folio);
-@@ -3299,9 +3557,9 @@ static bool iterate_mm_list_nowalk(struct lruvec *lruvec, unsigned long seq)
+@@ -3299,9 +3561,9 @@ static bool iterate_mm_list_nowalk(struct lruvec *lruvec, unsigned long seq)
   * P term over the generations previously evicted, using the smoothing factor
   * 1/2; the D term isn't supported.
   *
@@ -43231,7 +44097,7 @@ index a44cdbb..27d1deb 100644
   *
   * The error is the difference between the SP and the PV; the correction is to
   * turn off protection when SP>PV or turn on protection when SP<PV.
-@@ -3389,50 +3647,17 @@ static bool positive_ctrl_err(struct ctrl_pos *sp, struct ctrl_pos *pv)
+@@ -3389,50 +3651,17 @@ static bool positive_ctrl_err(struct ctrl_pos *sp, struct ctrl_pos *pv)
   *                          the aging
   ******************************************************************************/
  
@@ -43287,7 +44153,7 @@ index a44cdbb..27d1deb 100644
  		if (new_gen >= 0 && new_gen != old_gen) {
  			if (increased)
  				*increased = false;
-@@ -3441,17 +3666,30 @@ static int __folio_inc_gen(struct folio *folio, int old_gen, bool *increased)
+@@ -3441,17 +3670,30 @@ static int __folio_inc_gen(struct folio *folio, int old_gen, bool *increased)
  
  		new_flags = old_flags;
  		new_gen = (old_gen + 1) % MAX_NR_GENS;
@@ -43321,7 +44187,7 @@ index a44cdbb..27d1deb 100644
  static int folio_inc_gen(struct lruvec *lruvec, struct folio *folio)
  {
  	int type = folio_is_file_lru(folio);
-@@ -3459,25 +3697,34 @@ static int folio_inc_gen(struct lruvec *lruvec, struct folio *folio)
+@@ -3459,25 +3701,34 @@ static int folio_inc_gen(struct lruvec *lruvec, struct folio *folio)
  	int new_gen, old_gen = lru_gen_from_seq(lrugen->min_seq[type]);
  	bool gen_increased;
  
@@ -43365,7 +44231,7 @@ index a44cdbb..27d1deb 100644
  }
  
  static void reset_batch_size(struct lru_gen_mm_walk *walk)
-@@ -3489,19 +3736,28 @@ static void reset_batch_size(struct lru_gen_mm_walk *walk)
+@@ -3489,19 +3740,28 @@ static void reset_batch_size(struct lru_gen_mm_walk *walk)
  	walk->batched = 0;
  
  	for_each_gen_type_zone(gen, type, zone) {
@@ -43380,16 +44246,16 @@ index a44cdbb..27d1deb 100644
 -			   lrugen->nr_pages[gen][type][zone] + delta);
 +		atomic_long_add(delta, &lrugen->nr_pages[gen][type][zone]);
 +	}
- 
--		if (lru_gen_is_active(lruvec, gen))
--			lru += LRU_ACTIVE;
--		__update_lru_size(lruvec, lru, zone, delta);
++
 +	/* apply batched active/inactive updates */
 +	for (type = 0; type < ANON_AND_FILE; type++) {
 +		for (zone = 0; zone < MAX_NR_ZONES; zone++) {
 +			enum lru_list lru = type * LRU_INACTIVE_FILE;
 +			int delta = walk->nr_activated[type][zone];
-+
+ 
+-		if (lru_gen_is_active(lruvec, gen))
+-			lru += LRU_ACTIVE;
+-		__update_lru_size(lruvec, lru, zone, delta);
 +			if (delta) {
 +				__update_lru_size(lruvec, lru + LRU_ACTIVE,
 +						  zone, delta);
@@ -43400,7 +44266,7 @@ index a44cdbb..27d1deb 100644
  	}
  
  	lruvec_unlock_irq(lruvec);
-@@ -3656,26 +3912,27 @@ static bool suitable_to_scan(int total, int young)
+@@ -3656,26 +3916,27 @@ static bool suitable_to_scan(int total, int young)
  static void walk_update_folio(struct lru_gen_mm_walk *walk, struct vm_area_struct *vma,
  		struct lruvec *lruvec, struct folio *folio, bool dirty)
  {
@@ -43438,7 +44304,7 @@ index a44cdbb..27d1deb 100644
  	}
  }
  
-@@ -4030,6 +4287,7 @@ static void clear_mm_walk(void)
+@@ -4030,6 +4291,7 @@ static void clear_mm_walk(void)
  
  	VM_WARN_ON_ONCE(walk && memchr_inv(walk->nr_pages, 0, sizeof(walk->nr_pages)));
  	VM_WARN_ON_ONCE(walk && memchr_inv(walk->mm_stats, 0, sizeof(walk->mm_stats)));
@@ -43446,7 +44312,7 @@ index a44cdbb..27d1deb 100644
  
  	current->reclaim_state->mm_walk = NULL;
  
-@@ -4068,8 +4326,6 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, int swappiness)
+@@ -4068,8 +4330,6 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, int swappiness)
  		goto done;
  
  	VM_WARN_ON_ONCE(get_nr_gens(lruvec, type) != MAX_NR_GENS);
@@ -43455,7 +44321,7 @@ index a44cdbb..27d1deb 100644
  	/* prevent cold/hot inversion if the type is evictable */
  	for (zone = 0; zone < MAX_NR_ZONES; zone++) {
  		struct list_head *target_list = &lrugen->folios[target_gen][type][zone];
-@@ -4081,8 +4337,8 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, int swappiness)
+@@ -4081,8 +4341,8 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, int swappiness)
  		while (pos != head) {
  			struct folio *folio = list_entry(pos, struct folio, lru);
  			long nr_pages = folio_nr_pages(folio);
@@ -43466,7 +44332,7 @@ index a44cdbb..27d1deb 100644
  			bool gen_increased;
  
  			VM_WARN_ON_ONCE_FOLIO(folio_test_unevictable(folio), folio);
-@@ -4092,7 +4348,7 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, int swappiness)
+@@ -4092,7 +4352,7 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, int swappiness)
  
  			prefetchw_next_lru_folio(folio, head);
  			pos = pos->next;
@@ -43475,7 +44341,7 @@ index a44cdbb..27d1deb 100644
  			/*
  			 * If gen_increased is false, this is a promotion. Put folios
  			 * at the head of the promoted gen. Otherwise, put them at
-@@ -4102,13 +4358,8 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, int swappiness)
+@@ -4102,13 +4362,8 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, int swappiness)
  				delta += nr_pages;
  				batch_end = &folio->lru;
  
@@ -43491,7 +44357,7 @@ index a44cdbb..27d1deb 100644
  			} else {
  				flush_lru_batch(head, &batch_end, target_list);
  				list_move(&folio->lru, &lrugen->folios[new_gen][type][zone]);
-@@ -4117,11 +4368,8 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, int swappiness)
+@@ -4117,11 +4372,8 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, int swappiness)
  				break;
  		}
  		flush_lru_batch(head, &batch_end, target_list);
@@ -43505,7 +44371,7 @@ index a44cdbb..27d1deb 100644
  		if (!remaining)
  			return false;
  	}
-@@ -4187,8 +4435,7 @@ next:
+@@ -4187,8 +4439,7 @@ next:
  static bool inc_max_seq(struct lruvec *lruvec, unsigned long seq, int swappiness)
  {
  	bool success;
@@ -43515,7 +44381,7 @@ index a44cdbb..27d1deb 100644
  	struct lru_gen_folio *lrugen = &lruvec->lrugen;
  restart:
  	if (seq < READ_ONCE(lrugen->max_seq))
-@@ -4214,32 +4461,10 @@ restart:
+@@ -4214,32 +4465,10 @@ restart:
  		goto restart;
  	}
  
@@ -43549,7 +44415,7 @@ index a44cdbb..27d1deb 100644
  	WRITE_ONCE(lrugen->timestamps[next], jiffies);
  	/* make sure preceding modifications appear */
  	smp_store_release(&lrugen->max_seq, lrugen->max_seq + 1);
-@@ -4345,14 +4570,15 @@ static unsigned long lruvec_evictable_size(struct lruvec *lruvec, int swappiness
+@@ -4345,14 +4574,15 @@ static unsigned long lruvec_evictable_size(struct lruvec *lruvec, int swappiness
  		for (seq = min_seq[type]; seq <= max_seq; seq++) {
  			gen = lru_gen_from_seq(seq);
  			for (zone = 0; zone < MAX_NR_ZONES; zone++)
@@ -43567,7 +44433,7 @@ index a44cdbb..27d1deb 100644
  {
  	unsigned long total;
  	int swappiness = get_swappiness(lruvec, sc);
-@@ -4361,13 +4587,13 @@ static bool lruvec_is_sizable(struct lruvec *lruvec, struct scan_control *sc)
+@@ -4361,13 +4591,13 @@ static bool lruvec_is_sizable(struct lruvec *lruvec, struct scan_control *sc)
  	total = lruvec_evictable_size(lruvec, swappiness);
  
  	/* whether the size is big enough to be helpful */
@@ -43583,7 +44449,7 @@ index a44cdbb..27d1deb 100644
  	unsigned long birth;
  	int swappiness = get_swappiness(lruvec, sc);
  	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
-@@ -4376,7 +4602,12 @@ static bool lruvec_is_reclaimable(struct lruvec *lruvec, struct scan_control *sc
+@@ -4376,7 +4606,12 @@ static bool lruvec_is_reclaimable(struct lruvec *lruvec, struct scan_control *sc
  	if (mem_cgroup_below_min(NULL, memcg))
  		return false;
  
@@ -43597,7 +44463,7 @@ index a44cdbb..27d1deb 100644
  		return false;
  
  	gen = lru_gen_from_seq(evictable_min_seq(min_seq, swappiness));
-@@ -4386,7 +4617,11 @@ static bool lruvec_is_reclaimable(struct lruvec *lruvec, struct scan_control *sc
+@@ -4386,7 +4621,11 @@ static bool lruvec_is_reclaimable(struct lruvec *lruvec, struct scan_control *sc
  }
  
  /* to protect the working set of the last N jiffies */
@@ -43609,7 +44475,7 @@ index a44cdbb..27d1deb 100644
  
  static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
  {
-@@ -4396,7 +4631,12 @@ static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
+@@ -4396,7 +4635,12 @@ static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
  
  	VM_WARN_ON_ONCE(!current_is_kswapd());
  
@@ -43623,7 +44489,7 @@ index a44cdbb..27d1deb 100644
  
  	memcg = mem_cgroup_iter(NULL, NULL, NULL);
  	do {
-@@ -4764,29 +5004,25 @@ static void __lru_gen_reparent_memcg(struct lruvec *child_lruvec, struct lruvec
+@@ -4764,29 +5008,29 @@ static void __lru_gen_reparent_memcg(struct lruvec *child_lruvec, struct lruvec
  				     int zone, int type)
  {
  	struct lru_gen_folio *child_lrugen, *parent_lrugen;
@@ -43651,7 +44517,10 @@ index a44cdbb..27d1deb 100644
 -		WRITE_ONCE(child_lrugen->nr_pages[gen][type][zone], 0);
 -		WRITE_ONCE(parent_lrugen->nr_pages[gen][type][zone],
 -			   parent_lrugen->nr_pages[gen][type][zone] + nr_pages);
--
++		/* nr_pages can be 0 while the list holds folios of another gen */
++		if (!nr_pages)
++			continue;
+ 
 -		if (lru_gen_is_active(child_lruvec, gen) != lru_gen_is_active(parent_lruvec, gen)) {
 -			__update_lru_size(child_lruvec, lru + child_lru_active, zone, -nr_pages);
 -			__update_lru_size(parent_lruvec, lru + parent_lru_active, zone, nr_pages);
@@ -43661,7 +44530,17 @@ index a44cdbb..27d1deb 100644
  	}
  }
  
-@@ -4831,9 +5067,8 @@ static bool sort_folio(struct lruvec *lruvec, struct folio *folio, struct scan_c
+@@ -4800,7 +5044,8 @@ void lru_gen_reparent_memcg(struct mem_cgroup *memcg, struct mem_cgroup *parent,
+ 	child_lruvec = get_lruvec(memcg, nid);
+ 	parent_lruvec = get_lruvec(parent, nid);
+ 
+-	for_each_managed_zone_pgdat(zone, NODE_DATA(nid), zid, MAX_NR_ZONES - 1)
++	/* Walk all zones as unmanaged zones may still have nonzero nr_pages[] */
++	for (zid = 0; zid < MAX_NR_ZONES; zid++)
+ 		for (type = 0; type < ANON_AND_FILE; type++)
+ 			__lru_gen_reparent_memcg(child_lruvec, parent_lruvec, zid, type);
+ 
+@@ -4831,9 +5076,8 @@ static bool sort_folio(struct lruvec *lruvec, struct folio *folio, struct scan_c
  	int type = folio_is_file_lru(folio);
  	int zone = folio_zonenum(folio);
  	int delta = folio_nr_pages(folio);
@@ -43673,7 +44552,7 @@ index a44cdbb..27d1deb 100644
  	struct lru_gen_folio *lrugen = &lruvec->lrugen;
  
  	VM_WARN_ON_ONCE_FOLIO(gen >= MAX_NR_GENS, folio);
-@@ -4849,17 +5084,15 @@ static bool sort_folio(struct lruvec *lruvec, struct folio *folio, struct scan_c
+@@ -4849,17 +5093,15 @@ static bool sort_folio(struct lruvec *lruvec, struct folio *folio, struct scan_c
  	}
  
  	/* protected */
@@ -43696,7 +44575,7 @@ index a44cdbb..27d1deb 100644
  		return true;
  	}
  
-@@ -4887,10 +5120,6 @@ static bool isolate_folio(struct lruvec *lruvec, struct folio *folio, struct sca
+@@ -4887,10 +5129,6 @@ static bool isolate_folio(struct lruvec *lruvec, struct folio *folio, struct sca
  		return false;
  	}
  
@@ -43707,7 +44586,7 @@ index a44cdbb..27d1deb 100644
  	success = lru_gen_del_folio(lruvec, folio, true);
  	VM_WARN_ON_ONCE_FOLIO(!success, folio);
  
-@@ -4978,13 +5207,14 @@ static int get_tier_idx(struct lruvec *lruvec, int type)
+@@ -4978,13 +5216,14 @@ static int get_tier_idx(struct lruvec *lruvec, int type)
  	struct ctrl_pos sp, pv;
  
  	/*
@@ -43727,7 +44606,7 @@ index a44cdbb..27d1deb 100644
  		if (!positive_ctrl_err(&sp, &pv))
  			break;
  	}
-@@ -5126,12 +5356,11 @@ retry:
+@@ -5126,13 +5365,12 @@ retry:
  		}
  
  		/*
@@ -43740,11 +44619,13 @@ index a44cdbb..27d1deb 100644
 +		 * workingset history without carrying a high tier into the new gen.
  		 */
 -		folio_set_lru_refs(folio, 0);
+-		if (lru_gen_folio_seq(lruvec, folio, false) == min_seq[type])
 +		__folio_set_lru_refs(folio, min(folio_lru_refs(folio), LRU_REFS_WORKINGSET));
- 		if (lru_gen_folio_seq(lruvec, folio, false) == min_seq[type])
++		if (lru_gen_folio_seq(lruvec, folio) == min_seq[type])
  			folio_set_active(folio);
  	}
-@@ -5335,7 +5564,7 @@ static int shrink_one(struct lruvec *lruvec, struct scan_control *sc)
+ 
+@@ -5335,7 +5573,7 @@ static int shrink_one(struct lruvec *lruvec, struct scan_control *sc)
  	if (need_rotate && mem_cgroup_online(memcg))
  		return MEMCG_LRU_YOUNG;
  
@@ -43753,7 +44634,37 @@ index a44cdbb..27d1deb 100644
  		return 0;
  
  	/* one retry if offlined or too small */
-@@ -5866,7 +6095,7 @@ static int lru_gen_seq_show(struct seq_file *m, void *v)
+@@ -5516,10 +5754,11 @@ static bool fill_evictable(struct lruvec *lruvec)
+ 		while (!list_empty(head)) {
+ 			bool success;
+ 			struct folio *folio;
++			unsigned long max_seq;
+ 
+ 			/*
+ 			 * lru_gen_add_folio() uses list_add_tail() rather
+-			 * than list_add() when reclaiming is true.  Match
++			 * than list_add() when tail is true.  Match
+ 			 * its ordering to avoid cold/hot inversion.
+ 			 */
+ 			if (active)
+@@ -5533,11 +5772,11 @@ static bool fill_evictable(struct lruvec *lruvec)
+ 			VM_WARN_ON_ONCE_FOLIO(folio_lru_gen(folio) != -1, folio);
+ 
+ 			lruvec_del_folio(lruvec, folio);
+-			/*
+-			 * Borrow reclaiming=true to place inactive folios in
+-			 * the older gens.
+-			 */
+-			success = lru_gen_add_folio(lruvec, folio, !active);
++			/* inactive folios go to the tail of the oldest gen */
++			max_seq = active ? MAX_SEQ_UNBOUNDED :
++				  READ_ONCE(lruvec->lrugen.min_seq[type]);
++			success = lru_gen_add_folio(lruvec, folio, MIN_SEQ_UNBOUNDED,
++						    max_seq, !active);
+ 			VM_WARN_ON_ONCE(!success);
+ 
+ 			if (!--remaining)
+@@ -5866,7 +6105,7 @@ static int lru_gen_seq_show(struct seq_file *m, void *v)
  			char mark = full && seq < min_seq[type] ? 'x' : ' ';
  
  			for (zone = 0; zone < MAX_NR_ZONES; zone++)
@@ -47248,8 +48159,24 @@ index 814fadb..ce25f03 100644
  	tcp_mstamp_refresh(tcp_sk(sk));
  	event = icsk->icsk_pending;
  
+diff --git a/rust/Makefile b/rust/Makefile
+index 6dceabb..5b88a1b 100644
+--- a/rust/Makefile
++++ b/rust/Makefile
+@@ -735,6 +735,11 @@ endef
+ $(obj)/helpers/helpers.o: $(src)/helpers/helpers.c $(recordmcount_source) FORCE
+ 	+$(call if_changed_rule,rust_cc_library)
+ 
++# The exported symbol lists are generated from the crates' objects.
++$(obj)/exports.o: $(obj)/exports_core_generated.h \
++    $(obj)/exports_bindings_generated.h $(obj)/exports_kernel_generated.h \
++    $(if $(CONFIG_RUST_INLINE_HELPERS),,$(obj)/exports_helpers_generated.h)
++
+ # Disable symbol versioning for exports.o to avoid conflicts with the actual
+ # symbol versions generated from Rust objects.
+ $(obj)/exports.o: private skip_gendwarfksyms = 1
 diff --git a/scripts/Makefile.build b/scripts/Makefile.build
-index 6127feb..bbe9555 100644
+index 6127feb..626dee6 100644
 --- a/scripts/Makefile.build
 +++ b/scripts/Makefile.build
 @@ -122,6 +122,14 @@ multi-obj-m	:= $(addprefix $(obj)/, $(multi-obj-m))
@@ -47267,6 +48194,48 @@ index 6127feb..bbe9555 100644
  ifndef obj
  $(warning kbuild: Makefile.build is included improperly)
  endif
+@@ -373,8 +381,11 @@ quiet_cmd_rustc_o_rs = $(RUSTC_OR_CLIPPY_QUIET) $(quiet_modtag) $@
+ 		$(cmd_ld_single)) \
+ 	$(cmd_objtool)
+ 
++rust-dir-ok = $(or $(KBUILD_EXTMOD),$(filter rust $(KBUILD_RUST_DIRS),$(firstword $(subst /, ,$@))))
++
++# Ensure that any rust code located elsewhere from rust/ is listed in KBUILD_RUST_DIRS.
+ define rule_rustc_o_rs
+-	$(call cmd_and_fixdep,rustc_o_rs)
++	$(if $(rust-dir-ok),,$(error $@: Rust code in a directory not listed in KBUILD_RUST_DIRS, see the top Makefile))$(call cmd_and_fixdep,rustc_o_rs)
+ 	$(call cmd,gen_objtooldep)
+ endef
+ 
+@@ -605,7 +616,27 @@ $(obj)/: $(if $(KBUILD_BUILTIN), $(targets-for-builtin)) \
+ 
+ existing-targets := $(wildcard $(sort $(targets)))
+ 
+--include $(foreach f,$(existing-targets),$(dir $(f)).$(notdir $(f)).cmd)
++cmd-files := $(wildcard $(foreach f,$(existing-targets),$(dir $(f)).$(notdir $(f)).cmd))
++
++# depcheck checks timestamps first and outputs only saved command lines of
++# up-to-date targets, falling back to .cmd files if it fails. A directory
++# whose targets all lie elsewhere may not exist in the output tree.
++depcheck := $(wildcard $(objtree)/scripts/basic/depcheck)
++
++# A single target such as foo.s may depend on a header depcheck cannot see
++# being remade, a dry run (-n, -q) must not write files and -L compares the
++# timestamps of symlinks themselves, so leave all of those to make.
++make-flags := $(firstword -$(MAKEFLAGS))
++depcheck-skip := $(MAKECMDGOALS) $(foreach f, n q L, $(findstring $f,$(make-flags)))
++ifeq ($(strip $(depcheck-skip)),)
++ifneq ($(and $(depcheck),$(cmd-files),$(wildcard $(obj))),)
++ifeq ($(shell $(depcheck) $(obj)/.depcheck.mk $(cmd-files)),ok)
++cmd-files := $(obj)/.depcheck.mk
++endif
++endif
++endif
++
++-include $(cmd-files)
+ 
+ # Create directories for object files if they do not exist
+ obj-dirs := $(sort $(patsubst %/,%, $(dir $(targets))))
 diff --git a/scripts/Makefile.lib b/scripts/Makefile.lib
 index 19e96b3..8936925 100644
 --- a/scripts/Makefile.lib
@@ -47293,7 +48262,7 @@ index 19e96b3..8936925 100644
  
  modkern_cflags =                                          \
 diff --git a/scripts/Makefile.modfinal b/scripts/Makefile.modfinal
-index 01a37ec..4d5e6e1 100644
+index 01a37ec..a02c317 100644
 --- a/scripts/Makefile.modfinal
 +++ b/scripts/Makefile.modfinal
 @@ -13,20 +13,48 @@ include $(srctree)/scripts/Makefile.lib
@@ -47316,8 +48285,8 @@ index 01a37ec..4d5e6e1 100644
 +modfinal-chunks := $(addprefix chunk-, $(shell seq 1 $(modfinal-chunk-size) $(words $(modules))))
 +
 +PHONY += $(modfinal-chunks)
-+$(modfinal-chunks): .module-common.o
-+	$(Q)$(MAKE) -f $(srctree)/scripts/Makefile.modfinal modfinal-first=$(@:chunk-%=%)
++$(modfinal-chunks): chunk-%: .module-common.o
++	$(Q)$(MAKE) -f $(srctree)/scripts/Makefile.modfinal modfinal-first=$*
 +
 +__modfinal: $(modfinal-chunks)
 +	@:
@@ -47374,6 +48343,579 @@ index d7d4506..eecf5f5 100644
  # 4)  create one Module.symvers file with CRC for all exported symbols
  
  # Step 3 is used to place certain information in the module's ELF
+diff --git a/scripts/basic/.gitignore b/scripts/basic/.gitignore
+index 07c195f..761ee14 100644
+--- a/scripts/basic/.gitignore
++++ b/scripts/basic/.gitignore
+@@ -1,3 +1,4 @@
+ # SPDX-License-Identifier: GPL-2.0-only
++/depcheck
+ /fixdep
+ /randstruct.seed
+diff --git a/scripts/basic/Makefile b/scripts/basic/Makefile
+index fb8e2c3..f301f79 100644
+--- a/scripts/basic/Makefile
++++ b/scripts/basic/Makefile
+@@ -2,7 +2,10 @@
+ #
+ # fixdep: used to generate dependency information during build process
+ 
+-hostprogs-always-y	+= fixdep
++hostprogs-always-y	+= fixdep depcheck
++
++# Both are built by the same rule, which runs fixdep on its own output.
++$(obj)/depcheck: | $(obj)/fixdep
+ 
+ # randstruct: the seed is needed before building the gcc-plugin or
+ # before running a Clang kernel build.
+diff --git b/scripts/basic/depcheck.c b/scripts/basic/depcheck.c
+new file mode 100644
+index 0000000..0e66c4a
+--- /dev/null
++++ b/scripts/basic/depcheck.c
+@@ -0,0 +1,542 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * depcheck - check the dependency timestamps of a directory's targets so that
++ * make reads only what it needs from their .cmd files.
++ *
++ * fixdep writes a .cmd file as:
++ *
++ *	savedcmd_dir/foo.o := <command line>
++ *
++ *	source_dir/foo.o := dir/foo.c
++ *
++ *	deps_dir/foo.o := \
++ *	  include/linux/bar.h \
++ *	    $(wildcard include/config/BAZ) \
++ *
++ *	dir/foo.o: $(deps_dir/foo.o)
++ *
++ *	$(deps_dir/foo.o):
++ *
++ * and kbuild may append rules of its own after that, such as one making the
++ * target depend on objtool.
++ *
++ * For a target that exists and is newer than every dependency listed, make can
++ * have nothing to do with the list, so it is left out and only what precedes
++ * and follows it is passed on; for anything else the .cmd file is passed on in
++ * full.
++ *
++ * Usage: depcheck <output> <.cmd files...>
++ *
++ * The output is a makefile fragment to include in place of the .cmd files, and
++ * "ok" is printed once it is in place. Otherwise, as when a .cmd file is cut
++ * off because it is still being written, the caller should include those
++ * instead.
++ */
++#include <limits.h>
++#include <stdbool.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <time.h>
++#include <unistd.h>
++
++#include <hash.h>
++#include <hashtable.h>
++#include <xalloc.h>
++
++/* What fixdep writes, see above. */
++#define DEPS_PREFIX		"deps_"
++#define DEPS_RULE_PREFIX	"$(" DEPS_PREFIX
++#define RULE_SUFFIX		":"
++#define LINE_CONTINUATION	" \\"
++#define WILDCARD_OPEN		"$(wildcard "
++#define WILDCARD_CLOSE		")"
++#define CMD_SUFFIX		".cmd"
++
++/* A line of a .cmd file, without its newline. */
++struct line {
++	const char *text;
++	size_t len;
++};
++
++static bool is_blank(char chr)
++{
++	return chr == ' ' || chr == '\t';
++}
++
++static bool str_ends_with(const char *str, const char *suffix)
++{
++	const size_t len = strlen(str), suffix_len = strlen(suffix);
++
++	return len >= suffix_len && !strcmp(str + len - suffix_len, suffix);
++}
++
++static bool line_starts_with(const struct line *line, const char *prefix)
++{
++	const size_t len = strlen(prefix);
++
++	return line->len >= len && !memcmp(line->text, prefix, len);
++}
++
++static bool line_ends_with(const struct line *line, const char *suffix)
++{
++	const size_t len = strlen(suffix);
++
++	return line->len >= len &&
++	       !memcmp(line->text + line->len - len, suffix, len);
++}
++
++static bool line_is_blank(const struct line *line)
++{
++	size_t i;
++
++	for (i = 0; i < line->len; i++)
++		if (!is_blank(line->text[i]))
++			return false;
++
++	return true;
++}
++
++/* Whether the line ends in " \", continuing the list on the next line. */
++static bool line_is_continued(const struct line *line)
++{
++	return line_ends_with(line, LINE_CONTINUATION);
++}
++
++static void line_strip_continuation(struct line *line)
++{
++	if (line_is_continued(line))
++		line->len -= strlen(LINE_CONTINUATION);
++}
++
++static void line_trim(struct line *line)
++{
++	while (line->len && is_blank(line->text[0])) {
++		line->text++;
++		line->len--;
++	}
++	while (line->len && is_blank(line->text[line->len - 1]))
++		line->len--;
++}
++
++/* Take the next line out of [*pos, end); false once there are none left. */
++static bool next_line(const char **pos, const char *end, struct line *line)
++{
++	const char *newline;
++
++	if (*pos >= end)
++		return false;
++
++	newline = memchr(*pos, '\n', end - *pos);
++	line->text = *pos;
++	line->len = (newline ? newline : end) - *pos;
++	*pos = newline ? newline + 1 : end;
++
++	return true;
++}
++
++/* Describes a dependency file. */
++struct dep {
++	struct hlist_node hnode;
++	struct timespec mtime;
++	bool exists;
++	char path[];
++};
++
++static HASHTABLE_DEFINE(dep_table, 1U << 16);
++
++/* The targets of this run's .cmd files: anything make may remake this time. */
++struct target {
++	struct hlist_node hnode;
++	char path[];
++};
++
++static HASHTABLE_DEFINE(target_table, 1U << 12);
++
++/* rustc writes dependencies as ./dir/file, so compare paths without that. */
++static const char *strip_relative_path(const char *path)
++{
++	while (!strncmp(path, "./", 2))
++		path += 2;
++
++	return path;
++}
++
++static void add_target(const char *path)
++{
++	struct target *target;
++
++	path = strip_relative_path(path);
++	target = xmalloc(sizeof(*target) + strlen(path) + 1);
++	strcpy(target->path, path);
++	hash_add(target_table, &target->hnode, hash_str(path));
++}
++
++static bool is_target(const char *path)
++{
++	unsigned int key;
++	struct target *target;
++
++	path = strip_relative_path(path);
++	key = hash_str(path);
++	hash_for_each_possible(target_table, target, hnode, key) {
++		if (!strcmp(target->path, path))
++			return true;
++	}
++
++	return false;
++}
++
++static const struct dep *lookup_dep(const char *path)
++{
++	const unsigned int key = hash_str(path);
++	struct dep *dep;
++	struct stat st;
++
++	hash_for_each_possible(dep_table, dep, hnode, key) {
++		if (!strcmp(dep->path, path))
++			return dep;
++	}
++
++	dep = xcalloc(1, sizeof(*dep) + strlen(path) + 1);
++	strcpy(dep->path, path);
++	dep->exists = !stat(path, &st);
++	if (dep->exists)
++		dep->mtime = st.st_mtim;
++	hash_add(dep_table, &dep->hnode, key);
++
++	return dep;
++}
++
++/* Strictly newer, as make compares timestamps. */
++static bool newer(const struct timespec *time_a, const struct timespec *time_b)
++{
++	if (time_a->tv_sec != time_b->tv_sec)
++		return time_a->tv_sec > time_b->tv_sec;
++
++	return time_a->tv_nsec > time_b->tv_nsec;
++}
++
++/*
++ * $(wildcard include/config/FOO) is a prerequisite only while FOO is set:
++ * unwrap it and say that it is optional.
++ */
++static bool line_unwrap_wildcard(struct line *line)
++{
++	if (!line_starts_with(line, WILDCARD_OPEN) ||
++	    !line_ends_with(line, WILDCARD_CLOSE))
++		return false;
++
++	line->text += strlen(WILDCARD_OPEN);
++	line->len -= strlen(WILDCARD_OPEN) + strlen(WILDCARD_CLOSE);
++
++	return true;
++}
++
++/* fixdep doubles '$' and escapes '#' in a path: undo that into path[]. */
++static bool unescape_path(const struct line *line, char *path, size_t size)
++{
++	size_t i, out_len = 0;
++
++	if (line->len >= size)
++		return false;
++
++	for (i = 0; i < line->len; i++) {
++		const char chr = line->text[i];
++		const char next_chr = i + 1 < line->len ? line->text[i + 1] : '\0';
++
++		if ((chr == '$' && next_chr == '$') || (chr == '\\' && next_chr == '#'))
++			i++;
++		path[out_len++] = line->text[i];
++	}
++	path[out_len] = '\0';
++
++	return true;
++}
++
++/* Is the path contained in line older than the target? */
++static bool dep_is_fresh(struct line line, const struct timespec *target)
++{
++	char path[PATH_MAX];
++	const struct dep *dep;
++	bool optional;
++
++	line_strip_continuation(&line);
++	line_trim(&line);
++	if (!line.len)
++		return false;
++
++	optional = line_unwrap_wildcard(&line);
++	if (!line.len || !unescape_path(&line, path, sizeof(path)))
++		return false;
++
++	/* A target can get 'remade' so its timestamp is meaningless. */
++	if (is_target(path))
++		return false;
++
++	dep = lookup_dep(path);
++	if (!dep->exists)
++		return optional;
++
++	return !newer(&dep->mtime, target);
++}
++
++/* Are the dependencies listed one per line in [pos, end) older than the target? */
++static bool deps_are_fresh(const char *pos, const char *end,
++			   const struct timespec *target)
++{
++	struct line line;
++
++	while (next_line(&pos, end, &line)) {
++		if (!dep_is_fresh(line, target))
++			return false;
++	}
++
++	return true;
++}
++
++/* Find the "deps_" line; false if there is none. */
++static bool find_deps(const char *buf, size_t len, size_t *deps_off)
++{
++	const char *pos = buf, *end = buf + len;
++	struct line line;
++
++	while (next_line(&pos, end, &line)) {
++		if (line_starts_with(&line, DEPS_PREFIX)) {
++			*deps_off = line.text - buf;
++			return true;
++		}
++	}
++
++	return false;
++}
++
++/*
++ * Check that the dependency block is complete, which one cut off mid-write is
++ * not, and find the list within it and the end of its closing "$(deps_x):"
++ * line. Anything after that was appended by kbuild and is not for us to judge.
++ */
++static bool find_deps_block(const char *buf, size_t len, size_t deps_off,
++			    const char **list, const char **list_end,
++			    size_t *tail_off)
++{
++	const char *pos = buf + deps_off, *end = buf + len;
++	struct line line;
++
++	/* The header continues onto the list. */
++	if (!next_line(&pos, end, &line) || !line_is_continued(&line))
++		return false;
++	*list = pos;
++
++	/* Every entry continues onto the next; a blank line ends the list. */
++	for (;;) {
++		if (!next_line(&pos, end, &line))
++			return false;
++		if (line_is_blank(&line))
++			break;
++		if (!line_is_continued(&line))
++			return false;
++	}
++	*list_end = line.text;
++
++	while (next_line(&pos, end, &line)) {
++		if (line_starts_with(&line, DEPS_RULE_PREFIX) &&
++		    line_ends_with(&line, RULE_SUFFIX)) {
++			*tail_off = pos - buf;
++			return true;
++		}
++	}
++
++	return false;
++}
++
++/* What becomes of a .cmd file. */
++enum cmd_fate {
++	CMD_WHOLE,	/* Passed on in full. */
++	CMD_NO_DEPS,	/* Passed on without its list, the target being fresh. */
++	CMD_MALFORMED,	/* Cut off mid-write, so give up on the directory. */
++};
++
++/*
++ * Is this the target of a .cmd file, i.e. 'dir/.name.cmd names dir/name.'?
++ */
++static bool target_of(const char *cmd_path, char *target, size_t size)
++{
++	const char *slash = strrchr(cmd_path, '/');
++	const char *base = slash ? slash + 1 : cmd_path;
++	const size_t dir_len = base - cmd_path;
++	const size_t affix_len = strlen(".") + strlen(CMD_SUFFIX);
++	const size_t base_len = strlen(base);
++
++	if (base[0] != '.' || !str_ends_with(base, CMD_SUFFIX) ||
++	    base_len <= affix_len)
++		return false;
++
++	return snprintf(target, size, "%.*s%.*s", (int)dir_len, cmd_path,
++			(int)(base_len - affix_len), base + 1) < (int)size;
++}
++
++/*
++ * Decide what to do with a .cmd file: whether its dependency block is complete
++ * and whether its target exists and is newer than everything in the list. Sets
++ * *deps_off and *tail_off to the bounds of the block if there is one.
++ */
++static enum cmd_fate check_cmd(const char *cmd_path, const char *buf,
++			       size_t len, size_t *deps_off, size_t *tail_off)
++{
++	char target[PATH_MAX];
++	struct stat st;
++	const char *list, *list_end;
++
++	/* A partial last line means the file is still being written. */
++	if (len && buf[len - 1] != '\n')
++		return CMD_MALFORMED;
++	if (!find_deps(buf, len, deps_off))
++		return CMD_WHOLE;
++	if (!find_deps_block(buf, len, *deps_off, &list, &list_end, tail_off))
++		return CMD_MALFORMED;
++	if (!target_of(cmd_path, target, sizeof(target)) || stat(target, &st))
++		return CMD_WHOLE;
++	if (!deps_are_fresh(list, list_end, &st.st_mtim))
++		return CMD_WHOLE;
++
++	return CMD_NO_DEPS;
++}
++
++static char *read_file(const char *path, size_t *len)
++{
++	FILE *file = fopen(path, "r");
++	struct stat st;
++	char *buf;
++	size_t nr_read = 0;
++
++	if (!file)
++		return NULL;
++	if (fstat(fileno(file), &st)) {
++		fclose(file);
++		return NULL;
++	}
++
++	buf = xmalloc(st.st_size + 1);
++	while (nr_read < (size_t)st.st_size) {
++		const size_t chunk = fread(buf + nr_read, 1, st.st_size - nr_read, file);
++
++		if (!chunk)
++			break;
++		nr_read += chunk;
++	}
++	if (ferror(file)) {
++		fclose(file);
++		free(buf);
++		return NULL;
++	}
++	fclose(file);
++
++	buf[nr_read] = '\0';
++	*len = nr_read;
++	return buf;
++}
++
++/* The target is fresh: pass on everything but the dependency block. */
++static void write_without_deps(FILE *out, const char *buf, size_t len,
++			       size_t deps_off, size_t tail_off)
++{
++	fwrite(buf, 1, deps_off, out);
++	fputc('\n', out);
++	fwrite(buf + tail_off, 1, len - tail_off, out);
++}
++
++/*
++ * Generate a fragment for make from one .cmd file - without the dependency
++ * block if the target is fresh, otherwise all of it. Returns false if the file
++ * cannot be read or is incomplete.
++ */
++static bool process(FILE *out, const char *cmd_path)
++{
++	size_t len, deps_off, tail_off;
++	char *buf;
++	bool ok = true;
++
++	buf = read_file(cmd_path, &len);
++	if (!buf) {
++		perror(cmd_path);
++		return false;
++	}
++
++	switch (check_cmd(cmd_path, buf, len, &deps_off, &tail_off)) {
++	case CMD_WHOLE:
++		fwrite(buf, 1, len, out);
++		break;
++	case CMD_NO_DEPS:
++		write_without_deps(out, buf, len, deps_off, tail_off);
++		break;
++	case CMD_MALFORMED:
++		ok = false;
++		break;
++	}
++
++	free(buf);
++	return ok;
++}
++
++int main(int argc, char **argv)
++{
++	char tmp_path[PATH_MAX];
++	FILE *out;
++	int fd, i;
++
++	if (argc < 2) {
++		fprintf(stderr, "usage: %s <output> <.cmd files...>\n", argv[0]);
++		return 1;
++	}
++
++	/*
++	 * Concurrent make instances can process the same directory at once so
++	 * use distinct temporary files and rename into place atomically.
++	 */
++	if (snprintf(tmp_path, sizeof(tmp_path), "%s.XXXXXX", argv[1]) >=
++	    (int)sizeof(tmp_path)) {
++		fprintf(stderr, "%s: path too long\n", argv[1]);
++		return 1;
++	}
++
++	fd = mkstemp(tmp_path);
++	if (fd < 0) {
++		perror(argv[1]);
++		return 1;
++	}
++	out = fdopen(fd, "w");
++	if (!out) {
++		perror(argv[1]);
++		close(fd);
++		unlink(tmp_path);
++		return 1;
++	}
++
++	for (i = 2; i < argc; i++) {
++		char target[PATH_MAX];
++
++		if (target_of(argv[i], target, sizeof(target)))
++			add_target(target);
++	}
++
++	for (i = 2; i < argc; i++) {
++		if (!process(out, argv[i])) {
++			fclose(out);
++			unlink(tmp_path);
++			return 1;
++		}
++	}
++
++	/* Write errors are latched in the stream, so one check at the end covers them all. */
++	if (ferror(out) || fclose(out) || rename(tmp_path, argv[1])) {
++		perror(argv[1]);
++		unlink(tmp_path);
++		return 1;
++	}
++
++	/* Tell make, which need not involve a shell to find out. */
++	puts("ok");
++	return 0;
++}
 diff --git a/scripts/mod/.gitignore b/scripts/mod/.gitignore
 index 0465ec3..620ab43 100644
 --- a/scripts/mod/.gitignore
@@ -47409,7 +48951,7 @@ index c729bc9..fbd5099 100644
  quiet_cmd_elfconfig = MKELF   $@
        cmd_elfconfig = $(obj)/mk_elfconfig < $< > $@
 diff --git a/scripts/mod/modpost.c b/scripts/mod/modpost.c
-index 75374c6..811a45b 100644
+index 75374c6..d01db89 100644
 --- a/scripts/mod/modpost.c
 +++ b/scripts/mod/modpost.c
 @@ -26,6 +26,7 @@
@@ -47420,57 +48962,127 @@ index 75374c6..811a45b 100644
  #include "../../include/linux/license.h"
  
  #define MODULE_NS_PREFIX "module:"
-@@ -1155,12 +1156,62 @@ static void check_export_symbol(struct module *mod, struct elf_info *elf,
+@@ -886,11 +887,25 @@ static const struct sectioncheck sectioncheck[] = {
+ }
+ };
+ 
+-static const struct sectioncheck *section_mismatch(
+-		const char *fromsec, const char *tosec)
++#define NR_SECTION_CHECKS	ARRAY_SIZE(sectioncheck)
++
++/* The entries' source sections are disjoint, so at most one applies. */
++static const struct sectioncheck *section_check(const char *fromsec)
+ {
+ 	int i;
+ 
++	for (i = 0; i < NR_SECTION_CHECKS; i++) {
++		if (match(fromsec, sectioncheck[i].fromsec))
++			return &sectioncheck[i];
++	}
++
++	return NULL;
++}
++
++/* Does the check forbid a relocation into the destination section? */
++static bool section_check_fails(const struct sectioncheck *check,
++				const char *tosec)
++{
+ 	/*
+ 	 * The target section could be the SHT_NUL section when we're
+ 	 * handling relocations to un-resolved symbols, trying to match it
+@@ -898,19 +913,14 @@ static const struct sectioncheck *section_mismatch(
+ 	 * architectures.
+ 	 */
+ 	if (*tosec == '\0')
+-		return NULL;
++		return false;
+ 
+-	for (i = 0; i < ARRAY_SIZE(sectioncheck); i++) {
+-		const struct sectioncheck *check = &sectioncheck[i];
++	if (check->bad_tosec[0] && match(tosec, check->bad_tosec))
++		return true;
++	if (check->good_tosec[0] && !match(tosec, check->good_tosec))
++		return true;
+ 
+-		if (match(fromsec, check->fromsec)) {
+-			if (check->bad_tosec[0] && match(tosec, check->bad_tosec))
+-				return check;
+-			if (check->good_tosec[0] && !match(tosec, check->good_tosec))
+-				return check;
+-		}
+-	}
+-	return NULL;
++	return false;
+ }
+ 
+ /**
+@@ -1155,12 +1165,78 @@ static void check_export_symbol(struct module *mod, struct elf_info *elf,
  			 name);
  }
  
-+static void init_mismatch_cache(struct elf_info *elf)
++/* What a section mismatch cache entry holds. */
++enum {
++	MISMATCH_UNCACHED,
++	MISMATCH_NONE,
++	MISMATCH_FOUND,
++};
++
++static void init_mismatch_caches(struct elf_info *elf)
 +{
-+	elf->mismatch_cache = xcalloc(elf->num_sections,
-+				      sizeof(*elf->mismatch_cache));
++	elf->mismatch_caches = xcalloc(NR_SECTION_CHECKS * elf->num_sections,
++				       sizeof(*elf->mismatch_caches));
 +}
 +
-+static void reset_mismatch_cache(struct elf_info *elf)
++/* Use the check that applies to the source section and its cache, if any. */
++static void select_mismatch_cache(struct elf_info *elf, const char *fromsec)
 +{
-+	memset(elf->mismatch_cache, 0,
-+	       elf->num_sections * sizeof(*elf->mismatch_cache));
-+}
++	const struct sectioncheck *check = section_check(fromsec);
++	size_t row;
 +
-+static void free_mismatch_cache(struct elf_info *elf)
-+{
-+	free(elf->mismatch_cache);
++	elf->mismatch_check = check;
 +	elf->mismatch_cache = NULL;
++	if (!check)
++		return;
++
++	row = check - sectioncheck;
++	elf->mismatch_cache = &elf->mismatch_caches[row * elf->num_sections];
 +}
 +
-+static const struct sectioncheck
-+*cache_mismatch(const struct elf_info *elf, unsigned int to_secndx,
-+		const struct sectioncheck *mismatch)
++static void free_mismatch_caches(struct elf_info *elf)
 +{
-+	if (!mismatch) {
-+		elf->mismatch_cache[to_secndx] = -1;
-+		return NULL;
-+	}
-+
-+	elf->mismatch_cache[to_secndx] = (mismatch - sectioncheck) + 1;
-+	return mismatch;
++	free(elf->mismatch_caches);
++	elf->mismatch_caches = NULL;
++	elf->mismatch_cache = NULL;
++	elf->mismatch_check = NULL;
 +}
 +
 +static const struct sectioncheck *get_section_mismatch(const struct elf_info *elf,
-+		const char *fromsec, unsigned int to_secndx)
++		unsigned int to_secndx)
 +{
-+	int cached;
++	const struct sectioncheck *check = elf->mismatch_check;
++	unsigned char *cached;
 +
-+	if (to_secndx >= elf->num_sections)
-+		return section_mismatch(fromsec, sec_name(elf, to_secndx));
-+
-+	cached = elf->mismatch_cache[to_secndx];
-+	if (cached < 0)
++	if (!check)
 +		return NULL;
-+	if (cached > 0)
-+		return &sectioncheck[cached - 1];
 +
-+	return cache_mismatch(elf, to_secndx,
-+			      section_mismatch(fromsec, sec_name(elf, to_secndx)));
++	/* Reserved indices (absolute, common) lie beyond the cache. */
++	if (to_secndx >= elf->num_sections) {
++		if (section_check_fails(check, sec_name(elf, to_secndx)))
++			return check;
++		return NULL;
++	}
++
++	cached = &elf->mismatch_cache[to_secndx];
++	if (*cached == MISMATCH_UNCACHED) {
++		if (section_check_fails(check, sec_name(elf, to_secndx)))
++			*cached = MISMATCH_FOUND;
++		else
++			*cached = MISMATCH_NONE;
++	}
++
++	if (*cached == MISMATCH_FOUND)
++		return check;
++	return NULL;
 +}
 +
  static void check_section_mismatch(struct module *mod, struct elf_info *elf,
@@ -47484,44 +49096,43 @@ index 75374c6..811a45b 100644
  	const struct sectioncheck *mismatch;
  
  	if (module_enabled && elf->export_symbol_secndx == fsecndx) {
-@@ -1168,7 +1219,7 @@ static void check_section_mismatch(struct module *mod, struct elf_info *elf,
+@@ -1168,7 +1244,7 @@ static void check_section_mismatch(struct module *mod, struct elf_info *elf,
  		return;
  	}
  
 -	mismatch = section_mismatch(fromsec, tosec);
-+	mismatch = get_section_mismatch(elf, fromsec, to_secndx);
++	mismatch = get_section_mismatch(elf, to_secndx);
  	if (!mismatch)
  		return;
  
-@@ -1445,6 +1496,8 @@ static void check_sec_ref(struct module *mod, struct elf_info *elf)
+@@ -1445,6 +1521,8 @@ static void check_sec_ref(struct module *mod, struct elf_info *elf)
  {
  	int i;
  
-+	init_mismatch_cache(elf);
++	init_mismatch_caches(elf);
 +
  	/* Walk through all sections */
  	for (i = 0; i < elf->num_sections; i++) {
  		Elf_Shdr *sechdr = &elf->sechdrs[i];
-@@ -1461,6 +1514,9 @@ static void check_sec_ref(struct module *mod, struct elf_info *elf)
+@@ -1461,6 +1539,8 @@ static void check_sec_ref(struct module *mod, struct elf_info *elf)
  			if (match(secname, section_white_list))
  				continue;
  
-+			/* Reset cache per-section. */
-+			reset_mismatch_cache(elf);
++			select_mismatch_cache(elf, secname);
 +
  			start = sym_get_data_by_offset(elf, i, 0);
  			stop = start + sechdr->sh_size;
  
-@@ -1472,6 +1528,8 @@ static void check_sec_ref(struct module *mod, struct elf_info *elf)
+@@ -1472,6 +1552,8 @@ static void check_sec_ref(struct module *mod, struct elf_info *elf)
  					    start, stop);
  		}
  	}
 +
-+	free_mismatch_cache(elf);
++	free_mismatch_caches(elf);
  }
  
  static char *remove_dot(char *s)
-@@ -1858,39 +1916,6 @@ static void check_modname_len(struct module *mod)
+@@ -1858,39 +1940,6 @@ static void check_modname_len(struct module *mod)
  		mod_error(mod, "module name is too long\n");
  }
  
@@ -47561,7 +49172,7 @@ index 75374c6..811a45b 100644
  static void add_exported_symbols(struct buffer *buf, struct module *mod)
  {
  	struct symbol *sym;
-@@ -1928,123 +1953,6 @@ static void add_exported_symbols(struct buffer *buf, struct module *mod)
+@@ -1928,123 +1977,6 @@ static void add_exported_symbols(struct buffer *buf, struct module *mod)
  	}
  }
  
@@ -47685,7 +49296,7 @@ index 75374c6..811a45b 100644
  static void write_buf(struct buffer *b, const char *fname)
  {
  	FILE *file;
-@@ -2129,30 +2037,430 @@ static void write_vmlinux_export_c_file(struct module *mod)
+@@ -2129,30 +2061,445 @@ static void write_vmlinux_export_c_file(struct module *mod)
  	free(buf.p);
  }
  
@@ -47711,31 +49322,46 @@ index 75374c6..811a45b 100644
 +#define KSYM_ALIGN		8
 +#endif
 +
-+/* Append the body of an assembler string literal, escaped as needed. */
++static bool needs_escape(unsigned char chr)
++{
++	return chr == '"' || chr == '\\' || !isprint(chr);
++}
++
++/*
++ * Append the body of an assembler string literal, escaped as needed, writing
++ * each run of plain characters in one go.
++ */
 +static void buf_escaped(struct buffer *buf, const char *str)
  {
 -	struct buffer buf = { };
 -	struct module_alias *alias, *next;
 -	char fname[PATH_MAX];
 -	int ret;
-+	unsigned char chr;
++	const char *run = str;
  
 -	add_header(&buf, mod);
 -	add_exported_symbols(&buf, mod);
 -	add_versions(&buf, mod);
 -	add_extended_versions(&buf, mod);
 -	add_depends(&buf, mod);
-+	while ((chr = *str++)) {
-+		if (chr == '"' || chr == '\\')
-+			buf_printf(buf, "\\%c", chr);
-+		else if (isprint(chr))
-+			buf_printf(buf, "%c", chr);
-+		else
-+			buf_printf(buf, "\\%03o", chr);
-+	}
-+}
++	for (; *str; str++) {
++		const unsigned char chr = *str;
  
 -	buf_printf(&buf, "\n");
++		if (!needs_escape(chr))
++			continue;
++
++		buf_write(buf, run, str - run);
++		if (chr == '"' || chr == '\\')
++			buf_printf(buf, "\\%c", chr);
++		else
++			buf_printf(buf, "\\%03o", chr);
++		run = str + 1;
++	}
++
++	buf_write(buf, run, str - run);
++}
++
 +static void buf_asciz(struct buffer *buf, const char *str)
 +{
 +	buf_printf(buf, "\t.asciz \"");
@@ -48131,7 +49757,7 @@ index 75374c6..811a45b 100644
  	if (ret >= sizeof(fname)) {
  		error("%s: too long path was truncated\n", fname);
  		goto free;
-@@ -2161,6 +2469,7 @@ static void write_mod_c_file(struct module *mod)
+@@ -2161,6 +2508,7 @@ static void write_mod_c_file(struct module *mod)
  	write_if_changed(&buf, fname);
  
  free:
@@ -48139,7 +49765,7 @@ index 75374c6..811a45b 100644
  	free(buf.p);
  }
  
-@@ -2400,7 +2709,7 @@ int main(int argc, char **argv)
+@@ -2400,7 +2748,7 @@ int main(int argc, char **argv)
  		if (mod->is_vmlinux)
  			write_vmlinux_export_c_file(mod);
  		else
@@ -48149,21 +49775,32 @@ index 75374c6..811a45b 100644
  
  	if (missing_namespace_deps)
 diff --git a/scripts/mod/modpost.h b/scripts/mod/modpost.h
-index 666beca..7ba64fd 100644
+index 666beca..2ed2096 100644
 --- a/scripts/mod/modpost.h
 +++ b/scripts/mod/modpost.h
-@@ -160,6 +160,14 @@ struct elf_info {
+@@ -137,6 +137,8 @@ struct module {
+ 	char name[];
+ };
+ 
++struct sectioncheck;
++
+ struct elf_info {
+ 	size_t size;
+ 	Elf_Ehdr     *hdr;
+@@ -160,6 +162,16 @@ struct elf_info {
  	Elf32_Word   *symtab_shndx_stop;
  
  	struct symsearch *symsearch;
 +
 +	/*
-+	 * Section mismatch cache, indexed by destination section:
-+	 *   0 - uncached.
-+	 *  -1 - no mismatch.
-+	 *  >0 - mismatch index + 1.
++	 * Section mismatch caches, one per sectioncheck[] entry, indexed by
++	 * destination section and holding MISMATCH_UNCACHED, MISMATCH_NONE or
++	 * MISMATCH_FOUND. mismatch_check and mismatch_cache are the entry that
++	 * applies to the section being checked and its cache, NULL if none.
 +	 */
-+	int *mismatch_cache;
++	unsigned char *mismatch_caches;
++	unsigned char *mismatch_cache;
++	const struct sectioncheck *mismatch_check;
  };
  
  /* Accessor for sym->st_shndx, hides ugliness of "64k sections" */
@@ -48219,6 +49856,16 @@ index 12fbc6d..a75533e 100644
  #ifdef CONFIG_MITIGATION_RETPOLINE
  MODULE_INFO(retpoline, "Y");
  #endif
+diff --git a/scripts/package/install-extmod-build b/scripts/package/install-extmod-build
+index f12e1ff..f33bd3f 100755
+--- a/scripts/package/install-extmod-build
++++ b/scripts/package/install-extmod-build
+@@ -72,4 +72,4 @@ if [ "${CC}" != "${HOSTCC}" ]; then
+ 	rm -f "${destdir}/scripts/Kbuild"
+ fi
+ 
+-find "${destdir}" \( -name '.*.cmd' -o -name '*.o' \) -delete
++find "${destdir}" \( -name '.*.cmd' -o -name '.depcheck.mk*' -o -name '*.o' \) -delete
 diff --git a/scripts/tags.sh b/scripts/tags.sh
 index 41e38df..c33d0f5 100755
 --- a/scripts/tags.sh
@@ -49360,6 +51007,19 @@ index 0000000..0310a6d
 +else
 +    echo "Push with: git push origin $TAG"
 +fi
+diff --git a/tools/power/cpupower/debug/kernel/Makefile b/tools/power/cpupower/debug/kernel/Makefile
+index 7b5c436..40e809a 100644
+--- a/tools/power/cpupower/debug/kernel/Makefile
++++ b/tools/power/cpupower/debug/kernel/Makefile
+@@ -12,7 +12,7 @@ default:
+ 	$(MAKE) -C $(KDIR) M=$(CURDIR)
+ 
+ clean:
+-	- rm -rf *.o *.ko .*.cmd .*.mod.* *.mod.c
++	- rm -rf *.o *.ko .*.cmd .*.mod.* *.mod.c *.mod.S
+ 	- rm -rf Module.symvers modules.order
+ 
+ install: default
 diff --git a/tools/testing/selftests/bpf/progs/tcp_ca_kfunc.c b/tools/testing/selftests/bpf/progs/tcp_ca_kfunc.c
 index 58262e4..fd0fee2 100644
 --- a/tools/testing/selftests/bpf/progs/tcp_ca_kfunc.c
