@@ -5,8 +5,8 @@
     "hash": "sha256-WeSkSScQEgwru7QwiiMBN9QOXDrd/aZW70QxU/AsXbY="
   },
   "cachyos": {
-    "tag": "cachyos-7.4.0-3",
-    "url": "https://github.com/CachyOS/linux/releases/download/cachyos-7.4.0-3/cachyos-7.4.0-3.tar.gz",
-    "hash": "sha256-7Sp9PnOqWi3LQkfe/1J5ka9pjP5ua4ZQSXxmb7SUc/E="
+    "tag": "cachyos-7.4.0-5",
+    "url": "https://github.com/CachyOS/linux/releases/download/cachyos-7.4.0-5/cachyos-7.4.0-5.tar.gz",
+    "hash": "sha256-Up1auiGaOzVBsjWoD8NbCpCSIhJ6TOiN4jcW6e9pPSY="
   }
 }

@@ -1,101 +1,47 @@
-## CachyOS Linux 7.4.0-3
+## CachyOS Linux 7.4.0-5
 
 Based on Linux 7.4.0
-Previous release: `cachyos-7.4.0-2`
+Previous release: `cachyos-7.4.0-4`
 
-### Changes since `cachyos-7.4.0-2`
+### Changes since `cachyos-7.4.0-4`
 
+- Added branch: **7.4/cachy-dev**
+- Removed branch: **7.4/cachy**
 - Updated branch: **7.4/amd-pstate**
-    - `+` cpufreq: amd-pstate: Finalize prefcore before registration
-    - `+` cpufreq: amd-pstate: Set asymmetric CPU capacity on hybrid platforms
-    - `+` platform/x86/amd: hfi: Stand down when amd-pstate CAS is active
-- Updated branch: **7.4/cachy**
-    - `+` Revert "sched/fair: do not push running tasks to better cores from newidle"
-    - `+` sched/fair: Avoid priority-only newidle pushes within the LLC
+    - `-` cpufreq: amd-pstate: Set asymmetric CPU capacity on hybrid platforms
+    - `-` platform/x86/amd: hfi: Stand down when amd-pstate CAS is active
 - Updated branch: **7.4/fixes**
-    - `+` ACPI: PNP: Leave MSFT0101 TPMs to platform drivers
-    - `+` kbuild: build rust crates in parallel with the rest of the build
-    - `+` kbuild: implement and use depcheck to check dependency timestamps
-    - `+` kbuild: update build speedup series to v8
-    - `+` nvme-pci: add NVME_QUIRK_DMAPOOL_ALIGN_512 for Kingston NV3
-    - `+` r8169: flush the ISR clear before scheduling NAPI on MSI-X
-    - `+` rust: make exports.o depend on the headers generated for it
-    - `+` wifi: mt76: mt7925: let the firmware handle TX block ack
-    - `+` wifi: mt76: mt7925: reorder RX frames for firmware block ack sessions
-    - `+` x86/cpu: Work around missing prefetch on old clangs
+    - `+` drm/amd/display: align VRR timing gate with FreeSync module
+    - `+` drm/amd/display: reject invalid per-mode FreeSync timing
+    - `+` drm/amd/display: Remove phantom streams that have no plane
+    - `+` misc: rtsx: Avoid wakeup events from runtime resume during system sleep
+    - `+` nvme-pci: align small PRP lists to 512 bytes on three more drives
+    - `+` platform/x86: acer-wmi: Fix performance profile on Nitro ANV15-51
+    - `+` PM: sleep: Fix deadlock on devices added after dpm_prepare()
 - Updated branch: **7.4/mglru-fg**
-    - `+` mm/damon: convert to LRU refs based operations for MGLRU
-    - `+` mm: factor out folio_mark_accessed_vma()
-    - `+` mm/huge_memory: mark folio as accessed more accurately on split
-    - `+` mm/khugepaged: convert to LRU refs based operations for MGLRU
-    - `+` mm/madvise: adapt for LRU refs based operations for MGLRU
-    - `+` mm/memcg: add folio-based lruvec live helper
-    - `+` mm: memcg: always move nr_pages on reparenting for all zones
-    - `+` mm/memcontrol: allow update of LRU statistic without holding LRU lock
-    - `+` mm/memcontrol: avoid potential counter leak when reparenting local stats
-    - `+` mm/mglru: deactivate anon folios into the oldest generation
-    - `+` mm/mglru: folio LRU refs based active/inactive number accounting
-    - `+` mm/mglru: frequency guided workingset promotion (MGLRU-FG)
-    - `+` mm/mglru, gup: mark folios referenced via a fast helper
-    - `+` mm/mglru: make folio_inc_lru_refs lruvec lockless
-    - `+` mm/mglru: make folio lru referenced times count a generic API
-    - `+` mm/mglru: make generation page counters atomic
-    - `+` mm/mglru: make PG_workingset helpers work based on folio LRU refs
-    - `+` mm/mglru: move add/del LRU size accounting out of lru_gen_update_size()
-    - `+` mm/mglru: pass a seq range to lru_gen_add_folio()
-    - `+` mm/mglru: rename the generation offset in lru_gen_folio_seq()
-    - `+` mm/mglru: skip the flags cmpxchg when nothing changes
-    - `+` mm/mglru, smaps: convert to LRU refs based operations for MGLRU
+    - `-` mm/damon: convert to LRU refs based operations for MGLRU
+    - `-` mm: factor out folio_mark_accessed_vma()
+    - `-` mm/huge_memory: mark folio as accessed more accurately on split
+    - `-` mm/khugepaged: convert to LRU refs based operations for MGLRU
+    - `-` mm/madvise: adapt for LRU refs based operations for MGLRU
+    - `-` mm/memcg: add folio-based lruvec live helper
+    - `-` mm/memcontrol: allow update of LRU statistic without holding LRU lock
+    - `-` mm/memcontrol: avoid potential counter leak when reparenting local stats
+    - `-` mm/mglru: folio LRU refs based active/inactive number accounting
+    - `-` mm/mglru: frequency guided workingset promotion (MGLRU-FG)
+    - `-` mm/mglru, gup: mark folios referenced via a fast helper
+    - `-` mm/mglru: make folio_inc_lru_refs lruvec lockless
+    - `-` mm/mglru: make folio lru referenced times count a generic API
+    - `-` mm/mglru: make generation page counters atomic
+    - `-` mm/mglru: make PG_workingset helpers work based on folio LRU refs
+    - `-` mm/mglru: move add/del LRU size accounting out of lru_gen_update_size()
+    - `-` mm/mglru: rename the generation offset in lru_gen_folio_seq()
+    - `-` mm/mglru: skip the flags cmpxchg when nothing changes
+    - `-` mm/mglru, smaps: convert to LRU refs based operations for MGLRU
+- Updated branch: **7.4/sched**
+    - `+` Revert "locking/rwsem: Don't let readers retain the lock past a queued writer"
 
 ### Applied branches
-
-#### 7.4/cachy
-- `ea764a1506a6` Revert "sched/fair: do not push running tasks to better cores from newidle"
-- `17c4e7084a74` sched/fair: Avoid priority-only newidle pushes within the LLC
-
-#### 7.4/fixes
-- `2e2558811302` wifi: mt76: mt7925: let the firmware handle TX block ack
-- `3405b689caba` wifi: mt76: mt7925: reorder RX frames for firmware block ack sessions
-- `a62ffcc865d9` kbuild: implement and use depcheck to check dependency timestamps
-- `d3662bacd033` rust: make exports.o depend on the headers generated for it
-- `f33dd0e969ed` kbuild: build rust crates in parallel with the rest of the build
-- `3d0412e96183` kbuild: update build speedup series to v8
-- `8fa21eeee283` x86/cpu: Work around missing prefetch on old clangs
-- `7a358c74f08f` ACPI: PNP: Leave MSFT0101 TPMs to platform drivers
-- `965f29e824b9` nvme-pci: add NVME_QUIRK_DMAPOOL_ALIGN_512 for Kingston NV3
-- `9fb0c380e0b6` r8169: flush the ISR clear before scheduling NAPI on MSI-X
-
-#### 7.4/mglru-fg
-- `a6b3ff8d6567` mm/memcontrol: allow update of LRU statistic without holding LRU lock
-- `7ed828d8f01b` mm/memcontrol: avoid potential counter leak when reparenting local stats
-- `abd19fe80296` mm/memcg: add folio-based lruvec live helper
-- `6ca3a685a904` mm/mglru: rename the generation offset in lru_gen_folio_seq()
-- `072f05fa9bef` mm/mglru: make generation page counters atomic
-- `9ce1bebd0828` mm/mglru: skip the flags cmpxchg when nothing changes
-- `98f68ecdd089` mm/mglru: frequency guided workingset promotion (MGLRU-FG)
-- `e224f5128fb3` mm/mglru: make folio lru referenced times count a generic API
-- `22a7b196b16a` mm/mglru: move add/del LRU size accounting out of lru_gen_update_size()
-- `066e0430e244` mm/mglru, gup: mark folios referenced via a fast helper
-- `d42b50a8bb78` mm/mglru, smaps: convert to LRU refs based operations for MGLRU
-- `8b58da7152bf` mm/damon: convert to LRU refs based operations for MGLRU
-- `486a4c3a7871` mm/khugepaged: convert to LRU refs based operations for MGLRU
-- `709968d60eec` mm/madvise: adapt for LRU refs based operations for MGLRU
-- `a8abe52ba588` mm: factor out folio_mark_accessed_vma()
-- `54ceb4b534d2` mm/huge_memory: mark folio as accessed more accurately on split
-- `20c2e8df9774` mm/mglru: make PG_workingset helpers work based on folio LRU refs
-- `780f3f724885` mm/mglru: folio LRU refs based active/inactive number accounting
-- `09e7e1f20525` mm/mglru: make folio_inc_lru_refs lruvec lockless
-- `177900d2eb54` mm: memcg: always move nr_pages on reparenting for all zones
-- `700e460c46c0` mm/mglru: pass a seq range to lru_gen_add_folio()
-- `b4cab1674154` mm/mglru: deactivate anon folios into the oldest generation
-
-#### 7.4/amd-pstate
-- `994181fb484f` cpufreq: amd-pstate: Finalize prefcore before registration
-- `77bed69820ae` cpufreq: amd-pstate: Set asymmetric CPU capacity on hybrid platforms
-- `3138418ac144` platform/x86/amd: hfi: Stand down when amd-pstate CAS is active
-
-#### 7.4/cachy
-- `2f15a250eb80` sched/fair: do not push running tasks to better cores from newidle
 
 #### 7.4/sched
 - `1d86ef97cc0a` sched/cache: Reduce the overhead of task_cache_work by only scan the visisted cpus
@@ -106,6 +52,7 @@ Previous release: `cachyos-7.4.0-2`
 - `253c08492b41` sched/numa: Don't migrate memory on stale placement state
 - `23784b384be8` sched/numa: Only pick a fair task as a swap partner
 - `2b611113eba5` locking/rwsem: Don't let readers retain the lock past a queued writer
+- `dd003d18511b` Revert "locking/rwsem: Don't let readers retain the lock past a queued writer"
 
 #### 7.4/zswap
 - `bae6af98ce57` mm: zswap: use separate compression and decompression requests
@@ -210,25 +157,28 @@ Previous release: `cachyos-7.4.0-2`
 - `620ad87d81ec` hda/max98390: Remove unused variables
 
 #### 7.4/mglru-fg
-- `d19d68bdef88` mm/memcontrol: allow update of LRU statistic without holding LRU lock
-- `71970bd5b27b` mm/memcontrol: avoid potential counter leak when reparenting local stats
-- `e661dd4235b8` mm/memcg: add folio-based lruvec live helper
-- `36f5ee67007b` mm/mglru: rename the generation offset in lru_gen_folio_seq()
-- `b6953126aed9` mm/mglru: make generation page counters atomic
-- `abc7ba1b7295` mm/mglru: skip the flags cmpxchg when nothing changes
-- `c39167b7343b` mm/mglru: frequency guided workingset promotion (MGLRU-FG)
-- `a85ed50e535c` mm/mglru: make folio lru referenced times count a generic API
-- `9205470898e1` mm/mglru: move add/del LRU size accounting out of lru_gen_update_size()
-- `20381eec2f99` mm/mglru, gup: mark folios referenced via a fast helper
-- `d2f24792bbfb` mm/mglru, smaps: convert to LRU refs based operations for MGLRU
-- `92cbcff7cd27` mm/damon: convert to LRU refs based operations for MGLRU
-- `97fc9b1c1cc4` mm/khugepaged: convert to LRU refs based operations for MGLRU
-- `f5b9a3623fad` mm/madvise: adapt for LRU refs based operations for MGLRU
-- `facf28bbf3ae` mm: factor out folio_mark_accessed_vma()
-- `591ecef48437` mm/huge_memory: mark folio as accessed more accurately on split
-- `473abeca99f6` mm/mglru: make PG_workingset helpers work based on folio LRU refs
-- `9888a0a1a707` mm/mglru: folio LRU refs based active/inactive number accounting
-- `227f8ca57ddb` mm/mglru: make folio_inc_lru_refs lruvec lockless
+- `a6b3ff8d6567` mm/memcontrol: allow update of LRU statistic without holding LRU lock
+- `7ed828d8f01b` mm/memcontrol: avoid potential counter leak when reparenting local stats
+- `abd19fe80296` mm/memcg: add folio-based lruvec live helper
+- `6ca3a685a904` mm/mglru: rename the generation offset in lru_gen_folio_seq()
+- `072f05fa9bef` mm/mglru: make generation page counters atomic
+- `9ce1bebd0828` mm/mglru: skip the flags cmpxchg when nothing changes
+- `98f68ecdd089` mm/mglru: frequency guided workingset promotion (MGLRU-FG)
+- `e224f5128fb3` mm/mglru: make folio lru referenced times count a generic API
+- `22a7b196b16a` mm/mglru: move add/del LRU size accounting out of lru_gen_update_size()
+- `066e0430e244` mm/mglru, gup: mark folios referenced via a fast helper
+- `d42b50a8bb78` mm/mglru, smaps: convert to LRU refs based operations for MGLRU
+- `8b58da7152bf` mm/damon: convert to LRU refs based operations for MGLRU
+- `486a4c3a7871` mm/khugepaged: convert to LRU refs based operations for MGLRU
+- `709968d60eec` mm/madvise: adapt for LRU refs based operations for MGLRU
+- `a8abe52ba588` mm: factor out folio_mark_accessed_vma()
+- `54ceb4b534d2` mm/huge_memory: mark folio as accessed more accurately on split
+- `20c2e8df9774` mm/mglru: make PG_workingset helpers work based on folio LRU refs
+- `780f3f724885` mm/mglru: folio LRU refs based active/inactive number accounting
+- `09e7e1f20525` mm/mglru: make folio_inc_lru_refs lruvec lockless
+- `177900d2eb54` mm: memcg: always move nr_pages on reparenting for all zones
+- `700e460c46c0` mm/mglru: pass a seq range to lru_gen_add_folio()
+- `b4cab1674154` mm/mglru: deactivate anon folios into the oldest generation
 
 #### 7.4/fixes
 - `efc5ee89f3a9` x86/cpu/amd: Don't clear RDSEED32 bit on znver5
@@ -258,77 +208,90 @@ Previous release: `cachyos-7.4.0-2`
 - `aec311340138` wifi: rtw89: correct reported RX freq to prevent dropping by mac80211
 - `7a623259501a` mm/mglru: skip lru_gen_age_node() during boosted reclaim
 - `38bc3863359f` mm/mglru: cap priority in lruvec_is_reclaimable()
+- `2e2558811302` wifi: mt76: mt7925: let the firmware handle TX block ack
+- `3405b689caba` wifi: mt76: mt7925: reorder RX frames for firmware block ack sessions
+- `a62ffcc865d9` kbuild: implement and use depcheck to check dependency timestamps
+- `d3662bacd033` rust: make exports.o depend on the headers generated for it
+- `f33dd0e969ed` kbuild: build rust crates in parallel with the rest of the build
+- `3d0412e96183` kbuild: update build speedup series to v8
+- `8fa21eeee283` x86/cpu: Work around missing prefetch on old clangs
+- `7a358c74f08f` ACPI: PNP: Leave MSFT0101 TPMs to platform drivers
+- `965f29e824b9` nvme-pci: add NVME_QUIRK_DMAPOOL_ALIGN_512 for Kingston NV3
+- `9fb0c380e0b6` r8169: flush the ISR clear before scheduling NAPI on MSI-X
+- `f8a57fa014ca` iommu/amd: Mark v2 page tables incoherent on Renoir
+- `0c101776cb7a` misc: rtsx: Avoid wakeup events from runtime resume during system sleep
+- `a347b3b19e8b` drm/amd/display: Remove phantom streams that have no plane
+- `bc4276e1f6c6` drm/amd/display: reject invalid per-mode FreeSync timing
+- `8f44c627cb91` drm/amd/display: align VRR timing gate with FreeSync module
+- `f30064bdc159` nvme-pci: align small PRP lists to 512 bytes on three more drives
+- `e605a784ee9d` platform/x86: acer-wmi: Fix performance profile on Nitro ANV15-51
+- `5aa5a599e51e` PM: sleep: Fix deadlock on devices added after dpm_prepare()
 
-#### 7.4/cachy
-- `231c8ea46ddc` add sysctl to allow disabling unprivileged CLONE_NEWUSER
-- `6eb097466db8` Kconfig: Add CONFIG_CACHY
-- `3d44180e5aec` Kconfig.hz: Add additional timer frequency options
-- `c1e6b6704b03` mm: Increase VM_READAHEAD_PAGES to 256K
-- `d37872becb8a` CACHY: mm/vmscan: Increase vm_swappiness to 100
-- `afb3309cd992` CACHY: sched/fair: Tweak EEVDF for interactivity
-- `9013b6732fb7` Kconfig: Restore CONFIG_OPTIMIZE_FOR_PERFORMANCE_O3
-- `2f995c8ff77f` kbuild: Add GCC SMS-based modulo scheduling
-- `31ec9249a53e` drivers/pci: Add ACS override support
-- `904622c78578` Input: evdev - use call_rcu when detaching client
-- `77758a5f968f` CACHY: Enable background reclaim of hugepages
-- `e059b8013a18` CACHY: Disable watermark boosting by default
-- `e788b48e8add` CACHY: Disable proactive compaction by default
-- `e6be7131d072` drm/amd: Move AMD_PRIVATE_COLOR to Kconfig
-- `784473310827` CACHY: v4l2-core: add v4l2loopback
-- `5836dd69edd5` intel-pstate: Implement "enable" parameter
-- `f1789f237067` scsi: Add VHBA driver
-- `60d7f0c0fc1d` Kconfig.preempt: Remove CONFIG_EXPERT dependency from PREEMPT_RT
-- `940d2c424458` arch/x86: Add x86_64 ISA and Zen4 compiler optimizations
-- `7c8bbc573b06` CACHY: Disable split lock mitigation by default
-- `addd3df5015a` linux7.1-rc1-ADIOS-3.2.0
-- `234d8d29a654` CACHY: Use BFQ for SQ devices and mq-deadline for MQ devices
-- `cad701e761ad` ACPI: processor: Disable bus master check for AMD
-- `29e4cc9f8148` tag-release: Add script to easier create a release and tag
-- `74861a60eed0` tag-release: Update script to include commits from branches
-- `082cc1461c67` tag-release: Move tarball to pkgbuilds dir for naim
-- `61cdf75e596b` CACHY: mm: lru-gen: Protect the working set of the last 100 jiffies
-- `67a327d78ed4` kbuild: add resolve_btfids to pacman PKGBUILD
-- `4ebe06ef2943` tag-release: Update script
-- `57de144cd2ee` Kbuild: Enable LLVM machine pipeliner
-- `caddf4c67923` tag-release: Update script
-- `ed7941f022f6` readdir: add unlikely hint on len check
-- `c68596b3d5f0` sched/core: add some branch hints based on gcov analysis
-- `2a9e341aea4f` tag-release.sh: GPG-sign release tarballs before upload
-- `7bbef43724f4` tag-release: Update to include .0
-- `7d08a1d2c28c` list: Mark some functions as __always_inline
-- `34e71d21bab6` 7.2-rc1-poc-selector-v2.6.3
-- `cc0aea4d480a` mm/swap_state: Disable swap-in readahead
-- `558e6ecb0a51` x86: implement tsc=directsync for systems without IA32_TSC_ADJUST
-- `1eaed841f055` x86: touch clocksource watchdog after syncing TSCs
-- `4a54b10c116e` x86: save/restore TSC counter value during sleep/wake
-- `4f047e59bf90` x86: only restore TSC if we have IA32_TSC_ADJUST or directsync enabled
-- `b2fe07cd61da` x86: don't check for random warps if using direct sync
-- `aa35f6d8970e` x86: revert extra time added to check for tsc wraps
-- `f2092b178b9d` iosched-7.3: update ADIOS to 3.3.0
-- `d90db2e16b8a` fixup! iosched-7.3: update ADIOS to 3.3.0
-- `b95e69f54e20` PCI: Add Intel remapped NVMe device support
-- `5da86c6ef02e` rust: Allow BTF generation with Rust + LTO
-- `3ead88d45139` fixup! drivers/pci: Add ACS override support
-- `9445cf59729f` Revert "7.2-rc1-poc-selector-v2.6.3"
-- `7b7d7527347b` CACHY: Change default cgroup_mode to max
-- `9f23ee1374c4` CACHY: Disable DELAY_DEQUEUE
-- `0bdb938f2104` NAP Governor 0.6.6
-- `21cc3bcb089c` CACHYMOD: sched/fair: Restrict NI_RANDOM throttling to !SD_SHARE_LLC domains
-- `3150e902a225` CACHY: drop unused modulo scheduling
-- `f329d4227f02` kbuild: revert resolve_btfids from PKGBUILD
-- `d7acc9e6c2d6` CACHYMOD: sched/fair: Reduce newidle_ratio sample window to 512 (16/512 floor)
-- `ba0eb73f2b20` cpuidle: nap: Make the governor opt-in
-- `f2b79b8927ab` sched/fair: Avoid redundant updates for unchanged default slices
-- `04a86bef5657` block: return early when the elevator doesn't change
-- `ef9bd8171191` ftrace: Speed up module enable by binary searching module symbols
-- `4720e4756b72` cpuidle: nap: Update the governor to 0.7.1
-- `a10d2ed281fe` Revert "CACHY: Disable DELAY_DEQUEUE"
+#### 7.4/cachy-dev
+- `f5c10fca0904` add sysctl to allow disabling unprivileged CLONE_NEWUSER
+- `a7b60e54bdf3` Kconfig: Add CONFIG_CACHY
+- `bb4c26d57a40` Kconfig.hz: Add additional timer frequency options
+- `00865441f33a` mm: Increase VM_READAHEAD_PAGES to 256K
+- `5e765f38d7db` CACHY: mm/vmscan: Increase vm_swappiness to 100
+- `80e27de9e1d1` CACHY: sched/fair: Tweak EEVDF for interactivity
+- `fc5f41f538d8` Kconfig: Restore CONFIG_OPTIMIZE_FOR_PERFORMANCE_O3
+- `b1dd25eebd2a` kbuild: Add GCC SMS-based modulo scheduling
+- `637fa7fc2552` drivers/pci: Add ACS override support
+- `4637871556b6` Input: evdev - use call_rcu when detaching client
+- `faa2731c5bd4` CACHY: Enable background reclaim of hugepages
+- `9be4ce8cf100` CACHY: Disable watermark boosting by default
+- `fa42ca34b188` CACHY: Disable proactive compaction by default
+- `ddee829a383e` drm/amd: Move AMD_PRIVATE_COLOR to Kconfig
+- `11f6546383e0` CACHY: v4l2-core: add v4l2loopback
+- `3788f370d68d` intel-pstate: Implement "enable" parameter
+- `46c846f78e4a` scsi: Add VHBA driver
+- `7247ad7e5218` Kconfig.preempt: Remove CONFIG_EXPERT dependency from PREEMPT_RT
+- `aec939173061` arch/x86: Add x86_64 ISA and Zen4 compiler optimizations
+- `5f0ec15bc1bb` CACHY: Disable split lock mitigation by default
+- `23b3c76647f3` linux7.1-rc1-ADIOS-3.2.0
+- `db9b9e9f1e9d` CACHY: Use BFQ for SQ devices and mq-deadline for MQ devices
+- `2565573ce143` ACPI: processor: Disable bus master check for AMD
+- `a13d35c81177` tag-release: Add script to easier create a release and tag
+- `3baedad95ae5` tag-release: Update script to include commits from branches
+- `4c791fcc132d` tag-release: Move tarball to pkgbuilds dir for naim
+- `dd4e73997af3` CACHY: mm: lru-gen: Protect the working set of the last 100 jiffies
+- `de6d7dc0d3a3` kbuild: add resolve_btfids to pacman PKGBUILD
+- `ba48de024b72` tag-release: Update script
+- `f78cb9df6a1e` Kbuild: Enable LLVM machine pipeliner
+- `36000723ec1b` tag-release: Update script
+- `7e409cdf6a55` readdir: add unlikely hint on len check
+- `32d0e962f78e` sched/core: add some branch hints based on gcov analysis
+- `be38fdd82361` tag-release.sh: GPG-sign release tarballs before upload
+- `60e287f10b77` tag-release: Update to include .0
+- `9b14f87eeb93` list: Mark some functions as __always_inline
+- `159a5f41d976` mm/swap_state: Disable swap-in readahead
+- `edc90c2571e7` x86: implement tsc=directsync for systems without IA32_TSC_ADJUST
+- `4df1dc887bc7` x86: touch clocksource watchdog after syncing TSCs
+- `54eb814f3eae` x86: save/restore TSC counter value during sleep/wake
+- `9f6d88ec938b` x86: only restore TSC if we have IA32_TSC_ADJUST or directsync enabled
+- `5c827728d5bd` x86: don't check for random warps if using direct sync
+- `4c81c5ce7ff7` x86: revert extra time added to check for tsc wraps
+- `8d0daa3496b0` iosched-7.3: update ADIOS to 3.3.0
+- `3e6cae544075` fixup! iosched-7.3: update ADIOS to 3.3.0
+- `0ab920f17143` PCI: Add Intel remapped NVMe device support
+- `661bfa22e453` rust: Allow BTF generation with Rust + LTO
+- `a7335efe91df` fixup! drivers/pci: Add ACS override support
+- `490d9fceb0bf` NAP Governor 0.6.6
+- `8a3148b3700c` cpuidle: nap: Update the governor to 0.7.1
+- `ca64b534ef23` CACHY: drop unused modulo scheduling
+- `9117e57f3cdc` kbuild: revert resolve_btfids from PKGBUILD
+- `dada14f6f5ca` cpuidle: nap: Make the governor opt-in
+- `6c0124016d77` sched/fair: Avoid redundant updates for unchanged default slices
+- `8fdec3b68af1` block: return early when the elevator doesn't change
+- `baeb98620775` ftrace: Speed up module enable by binary searching module symbols
+- `d4121be93639` Revert "sched/core: add some branch hints based on gcov analysis"
 
 #### 7.4/bbr3
 - `0bb7e33c343e` tcp/bbr3: add BBRv3 congestion control
 - `52d4c20f2804` bbr: Fix bbr name to bbr3
 
 #### 7.4/amd-pstate
-- `d214378ca1fc` cpufreq: amd-pstate: Set asymmetric CPU capacity on hybrid platforms
-- `9e8d396e93db` platform/x86/amd: hfi: Stand down when amd-pstate CAS is active
+- `994181fb484f` cpufreq: amd-pstate: Finalize prefcore before registration
+- `77bed69820ae` cpufreq: amd-pstate: Set asymmetric CPU capacity on hybrid platforms
+- `3138418ac144` platform/x86/amd: hfi: Stand down when amd-pstate CAS is active
 

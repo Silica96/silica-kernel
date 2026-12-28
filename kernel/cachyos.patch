@@ -3333,6 +3333,22 @@ index 839adb0..de9ecc9 100644
  
  	sysfs_add_file_to_group(&pdev->dev.kobj,
  				&dev_attr_remapped_nvme.attr,
+diff --git a/drivers/base/power/main.c b/drivers/base/power/main.c
+index 88a31e0..5d6ce0d 100644
+--- a/drivers/base/power/main.c
++++ b/drivers/base/power/main.c
+@@ -153,6 +153,11 @@ void device_pm_add(struct device *dev)
+ 	pr_debug("Adding info for %s:%s\n",
+ 		 dev->bus ? dev->bus->name : "No Bus", dev_name(dev));
+ 	device_pm_check_callbacks(dev);
++	/*
++	 * A device added after dpm_prepare() is not handled by the transition
++	 * in progress, but its parent may still wait for it in every phase.
++	 */
++	complete_all(&dev->power.completion);
+ 	mutex_lock(&dpm_list_mtx);
+ 	if (dev->parent && dev->parent->power.is_prepared)
+ 		dev_warn(dev, "parent %s should not be sleeping\n",
 diff --git a/drivers/block/zram/backend_842.c b/drivers/block/zram/backend_842.c
 index 3846a04..f911cd1 100644
 --- a/drivers/block/zram/backend_842.c
@@ -9806,7 +9822,7 @@ index ebb05a2..66b67f8 100644
   *
   * AMD driver supports pre-defined mathematical functions for transferring
 diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c
-index 8a039ef..7242d61 100644
+index 8a039ef..fbb3f70 100644
 --- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c
 +++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_connector.c
 @@ -123,6 +123,13 @@ STATIC_IFN_KUNIT int dm_encoder_helper_atomic_check(struct drm_encoder *encoder,
@@ -9860,6 +9876,19 @@ index 8a039ef..7242d61 100644
  	if (recalculate_timing)
  		drm_mode_set_crtcinfo(&saved_mode, 0);
  
+@@ -3910,12 +3933,6 @@ void amdgpu_dm_update_freesync_caps(struct drm_connector *connector,
+ 			amdgpu_dm_connector->min_vfreq;
+ 	}
+ 
+-	/* HDMI/PCON without an EDID FreeSync VCP code is not FreeSync-capable. */
+-	if ((sink->sink_signal == SIGNAL_TYPE_HDMI_TYPE_A ||
+-	     as_type == FREESYNC_TYPE_PCON_IN_WHITELIST) &&
+-	    !sink->edid_caps.freesync_vcp_code)
+-		freesync_capable = false;
+-
+ 	/* Handle MCCS */
+ 	if (do_mccs) {
+ 		dm_helpers_read_mccs_caps(adev->dm.dc->ctx, amdgpu_dm_connector->dc_link, sink);
 diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_crtc.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_crtc.c
 index 5036ac1..649ae50 100644
 --- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_crtc.c
@@ -9891,6 +9920,73 @@ index 5036ac1..649ae50 100644
  	dm_crtc_additional_color_mgmt(&acrtc->base);
  #endif
  	return 0;
+diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c
+index f2539bc..bc246bf 100644
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c
+@@ -112,6 +112,30 @@ void amdgpu_dm_reset_freesync_config_for_crtc(
+ }
+ EXPORT_IF_KUNIT(amdgpu_dm_reset_freesync_config_for_crtc);
+ 
++/* FreeSync module gates ACTIVE_VARIABLE on this minimum refresh span (Hz). */
++#define AMDGPU_DM_VRR_MIN_REFRESH_RANGE 10
++
++static bool amdgpu_dm_is_vrr_timing_valid(const struct dc_stream_state *stream,
++					  int min_vfreq, int max_vfreq)
++{
++	u64 nominal_vfreq_uhz, usable_max_vfreq_uhz;
++
++	/* Without complete timing/range data, leave the existing decision. */
++	if (!stream || !stream->timing.pix_clk_100hz ||
++	    !stream->timing.h_total || !stream->timing.v_total ||
++	    min_vfreq <= 0 || max_vfreq <= 0)
++		return true;
++
++	/* Match the FreeSync module's nominal-rate calculation. */
++	nominal_vfreq_uhz = mod_freesync_calc_nominal_field_rate(stream);
++	usable_max_vfreq_uhz = min_t(u64, (u64)max_vfreq * 1000000,
++				     nominal_vfreq_uhz);
++
++	return usable_max_vfreq_uhz >=
++	       (u64)min_vfreq * 1000000 +
++	       (u64)AMDGPU_DM_VRR_MIN_REFRESH_RANGE * 1000000;
++}
++
+ void amdgpu_dm_get_freesync_config_for_crtc(
+ 	struct dm_crtc_state *new_crtc_state,
+ 	struct dm_connector_state *new_con_state)
+@@ -121,15 +145,30 @@ void amdgpu_dm_get_freesync_config_for_crtc(
+ 	struct drm_display_mode *mode = &new_crtc_state->base.mode;
+ 	int vrefresh = drm_mode_vrefresh(mode);
+ 	bool fs_vid_mode = false;
++	bool vrr_timing_valid;
+ 
+ 	if (new_con_state->base.connector->connector_type == DRM_MODE_CONNECTOR_WRITEBACK)
+ 		return;
+ 
+ 	aconnector = to_amdgpu_dm_connector(new_con_state->base.connector);
+ 
++	vrr_timing_valid = amdgpu_dm_is_vrr_timing_valid(new_crtc_state->stream,
++							 aconnector->min_vfreq,
++							 aconnector->max_vfreq);
++	if (!vrr_timing_valid)
++		drm_dbg_kms(new_con_state->base.connector->dev,
++			    "VRR invalid %s %s %dx%d@%d %d-%d clk=%u h=%u v=%u\n",
++			    new_con_state->base.connector->name, mode->name,
++			    mode->hdisplay, mode->vdisplay, vrefresh,
++			    aconnector->min_vfreq, aconnector->max_vfreq,
++			    new_crtc_state->stream->timing.pix_clk_100hz,
++			    new_crtc_state->stream->timing.h_total,
++			    new_crtc_state->stream->timing.v_total);
++
+ 	new_crtc_state->vrr_supported = new_con_state->freesync_capable &&
+ 					vrefresh >= aconnector->min_vfreq &&
+-					vrefresh <= aconnector->max_vfreq;
++					vrefresh <= aconnector->max_vfreq &&
++					vrr_timing_valid;
+ 
+ 	/*
+ 	 * DC reads allow_freesync while validating the new state, for example
 diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_plane.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_plane.c
 index 9139823..cd83ca6 100644
 --- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_plane.c
@@ -9999,6 +10095,103 @@ index 2599667..8657dd9 100644
  }
  EXPORT_IF_KUNIT(retrieve_dmi_info);
  
+diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c b/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c
+index 8f219f0..032e122 100644
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c
+@@ -340,6 +340,48 @@ static void dm_test_freesync_config_out_of_range(struct kunit *test)
+ 			(int)VRR_STATE_UNSUPPORTED);
+ }
+ 
++/**
++ * dm_test_freesync_config_invalid_timing - Reject an invalid VRR timing
++ * @test: The KUnit test context
++ */
++static void dm_test_freesync_config_invalid_timing(struct kunit *test)
++{
++	struct dm_test_freesync_ctx *ctx = dm_test_freesync_ctx_alloc(test);
++
++	ctx->conn_state->freesync_capable = true;
++	ctx->aconnector->min_vfreq = 45;
++	ctx->aconnector->max_vfreq = 60;
++	ctx->stream->timing.pix_clk_100hz = 270000;
++	ctx->stream->timing.h_total = 864;
++	ctx->stream->timing.v_total = 625;
++	ctx->crtc_state->base.mode.clock = 27000;
++	ctx->crtc_state->base.mode.hdisplay = 720;
++	ctx->crtc_state->base.mode.vdisplay = 576;
++	ctx->crtc_state->base.mode.htotal = 864;
++	ctx->crtc_state->base.mode.vtotal = 625;
++
++	amdgpu_dm_get_freesync_config_for_crtc(ctx->crtc_state, ctx->conn_state);
++
++	KUNIT_EXPECT_FALSE(test, ctx->crtc_state->vrr_supported);
++	KUNIT_EXPECT_EQ(test, (int)ctx->crtc_state->freesync_config.state,
++			(int)VRR_STATE_UNSUPPORTED);
++
++	ctx->stream->timing.pix_clk_100hz = 5940000;
++	ctx->stream->timing.h_total = 4400;
++	ctx->stream->timing.v_total = 2250;
++	ctx->crtc_state->base.mode.clock = 594000;
++	ctx->crtc_state->base.mode.hdisplay = 3840;
++	ctx->crtc_state->base.mode.vdisplay = 2160;
++	ctx->crtc_state->base.mode.htotal = 4400;
++	ctx->crtc_state->base.mode.vtotal = 2250;
++
++	amdgpu_dm_get_freesync_config_for_crtc(ctx->crtc_state, ctx->conn_state);
++
++	KUNIT_EXPECT_TRUE(test, ctx->crtc_state->vrr_supported);
++	KUNIT_EXPECT_EQ(test, (int)ctx->crtc_state->freesync_config.state,
++			(int)VRR_STATE_INACTIVE);
++}
++
+ /**
+  * dm_test_freesync_config_active_variable - Test vrr_enabled yields ACTIVE_VARIABLE
+  * @test: The KUnit test context
+@@ -350,7 +392,7 @@ static void dm_test_freesync_config_active_variable(struct kunit *test)
+ 
+ 	ctx->conn_state->freesync_capable = true;
+ 	ctx->aconnector->min_vfreq = 48;
+-	ctx->aconnector->max_vfreq = 120;
++	ctx->aconnector->max_vfreq = 60;
+ 	ctx->crtc_state->base.vrr_enabled = true;
+ 
+ 	amdgpu_dm_get_freesync_config_for_crtc(ctx->crtc_state, ctx->conn_state);
+@@ -362,7 +404,7 @@ static void dm_test_freesync_config_active_variable(struct kunit *test)
+ 	KUNIT_EXPECT_EQ(test, ctx->crtc_state->freesync_config.min_refresh_in_uhz,
+ 			48000000U);
+ 	KUNIT_EXPECT_EQ(test, ctx->crtc_state->freesync_config.max_refresh_in_uhz,
+-			120000000U);
++			60000000U);
+ 	KUNIT_EXPECT_TRUE(test, ctx->crtc_state->freesync_config.vsif_supported);
+ 	KUNIT_EXPECT_TRUE(test, ctx->crtc_state->freesync_config.btr);
+ }
+@@ -377,7 +419,7 @@ static void dm_test_freesync_config_inactive(struct kunit *test)
+ 
+ 	ctx->conn_state->freesync_capable = true;
+ 	ctx->aconnector->min_vfreq = 48;
+-	ctx->aconnector->max_vfreq = 120;
++	ctx->aconnector->max_vfreq = 60;
+ 	ctx->crtc_state->base.vrr_enabled = false;
+ 
+ 	amdgpu_dm_get_freesync_config_for_crtc(ctx->crtc_state, ctx->conn_state);
+@@ -397,7 +439,7 @@ static void dm_test_freesync_config_active_fixed(struct kunit *test)
+ 
+ 	ctx->conn_state->freesync_capable = true;
+ 	ctx->aconnector->min_vfreq = 48;
+-	ctx->aconnector->max_vfreq = 120;
++	ctx->aconnector->max_vfreq = 60;
+ 	/* Pre-set fixed state selects the freesync-video (fixed) path */
+ 	ctx->crtc_state->freesync_config.state = VRR_STATE_ACTIVE_FIXED;
+ 	ctx->crtc_state->freesync_config.fixed_refresh_in_uhz = 60000000;
+@@ -1048,6 +1090,7 @@ static struct kunit_case amdgpu_dm_freesync_tests[] = {
+ 	KUNIT_CASE(dm_test_freesync_config_writeback),
+ 	KUNIT_CASE(dm_test_freesync_config_not_capable),
+ 	KUNIT_CASE(dm_test_freesync_config_out_of_range),
++	KUNIT_CASE(dm_test_freesync_config_invalid_timing),
+ 	KUNIT_CASE(dm_test_freesync_config_active_variable),
+ 	KUNIT_CASE(dm_test_freesync_config_inactive),
+ 	KUNIT_CASE(dm_test_freesync_config_active_fixed),
 diff --git a/drivers/gpu/drm/amd/display/dc/core/dc_resource.c b/drivers/gpu/drm/amd/display/dc/core/dc_resource.c
 index 225dfad..7c2e473 100644
 --- a/drivers/gpu/drm/amd/display/dc/core/dc_resource.c
@@ -10018,6 +10211,19 @@ index 225dfad..7c2e473 100644
  	if (stream1->timing.h_total != stream2->timing.h_total)
  		return false;
  
+diff --git a/drivers/gpu/drm/amd/display/dc/core/dc_state.c b/drivers/gpu/drm/amd/display/dc/core/dc_state.c
+index edb50c2..8930f33 100644
+--- a/drivers/gpu/drm/amd/display/dc/core/dc_state.c
++++ b/drivers/gpu/drm/amd/display/dc/core/dc_state.c
+@@ -1002,7 +1002,7 @@ bool dc_state_remove_phantom_streams_and_planes(
+ 	for (i = 0; i < dc->res_pool->pipe_count; i++) {
+ 		struct pipe_ctx *pipe = &state->res_ctx.pipe_ctx[i];
+ 
+-		if (pipe->plane_state && pipe->stream && dc_state_get_pipe_subvp_type(state, pipe) == SUBVP_PHANTOM) {
++		if (pipe->stream && dc_state_get_pipe_subvp_type(state, pipe) == SUBVP_PHANTOM) {
+ 			phantom_stream = pipe->stream;
+ 
+ 			dc_state_rem_all_phantom_planes_for_stream(dc, phantom_stream, state, false);
 diff --git a/drivers/gpu/drm/amd/display/dc/dc.h b/drivers/gpu/drm/amd/display/dc/dc.h
 index d3c484f..a0b7462 100644
 --- a/drivers/gpu/drm/amd/display/dc/dc.h
@@ -16411,6 +16617,27 @@ index 8bfaaa4..cc37779 100644
  	return error;
  }
  
+diff --git a/drivers/iommu/amd/iommu.c b/drivers/iommu/amd/iommu.c
+index 0f04013..4671284 100644
+--- a/drivers/iommu/amd/iommu.c
++++ b/drivers/iommu/amd/iommu.c
+@@ -2793,12 +2793,13 @@ static const struct iommu_domain_ops amdv2_ops = {
+ };
+ 
+ /*
+- * Force a clflush on Cezanne (family 19h, model 50h) when the v2
+- * page-table is enabled.
++ * Force a clflush on Renoir (family 17h, model 60h) and Cezanne (family
++ * 19h, model 50h) when the v2 page-table is enabled.
+  */
+ static bool amd_iommu_force_incoherent(void)
+ {
+-	return boot_cpu_data.x86 == 0x19 && boot_cpu_data.x86_model == 0x50;
++	return (boot_cpu_data.x86 == 0x17 && boot_cpu_data.x86_model == 0x60) ||
++	       (boot_cpu_data.x86 == 0x19 && boot_cpu_data.x86_model == 0x50);
+ }
+ 
+ static struct iommu_domain *amd_iommu_domain_alloc_paging_v2(struct device *dev,
 diff --git a/drivers/leds/Kconfig b/drivers/leds/Kconfig
 index 7ec2c8d..30cd64d 100644
 --- a/drivers/leds/Kconfig
@@ -21427,6 +21654,25 @@ index e03c7e9..0000000
 -MODULE_AUTHOR("Sven Peter <sven@kernel.org>");
 -MODULE_LICENSE("Dual MIT/GPL");
 -MODULE_DESCRIPTION("Apple SMC driver");
+diff --git a/drivers/misc/cardreader/rtsx_pcr.c b/drivers/misc/cardreader/rtsx_pcr.c
+index c6e6025..4b9585c 100644
+--- a/drivers/misc/cardreader/rtsx_pcr.c
++++ b/drivers/misc/cardreader/rtsx_pcr.c
+@@ -1800,7 +1800,13 @@ static int rtsx_pci_runtime_resume(struct device *device)
+ 
+ 	rtsx_pci_init_hw(pcr);
+ 
+-	if (pcr->slots[RTSX_SD_CARD].p_dev != NULL) {
++	/*
++	 * card_event() triggers a rescan to catch card changes made while
++	 * runtime suspended, but mmc_detect_change() reports a wakeup event
++	 * that can abort a system sleep transition. Skip it then: the mmc host
++	 * class .complete() callback rescans anyway.
++	 */
++	if (pcr->slots[RTSX_SD_CARD].p_dev != NULL && !device->power.is_prepared) {
+ 		pcr->slots[RTSX_SD_CARD].card_event(
+ 				pcr->slots[RTSX_SD_CARD].p_dev);
+ 	}
 diff --git a/drivers/net/ethernet/realtek/r8169_main.c b/drivers/net/ethernet/realtek/r8169_main.c
 index 1da64c6..6c18471 100644
 --- a/drivers/net/ethernet/realtek/r8169_main.c
@@ -21870,10 +22116,36 @@ index bdf9bcf..ca180e9 100644
  	status->freq = ieee80211_channel_to_frequency(ch, band);
  	status->band = band;
 diff --git a/drivers/nvme/host/pci.c b/drivers/nvme/host/pci.c
-index f58fe6e..5aef4db 100644
+index f58fe6e..843687e 100644
 --- a/drivers/nvme/host/pci.c
 +++ b/drivers/nvme/host/pci.c
-@@ -4505,6 +4505,8 @@ static const struct pci_device_id nvme_id_table[] = {
+@@ -4393,6 +4393,8 @@ static const struct pci_device_id nvme_id_table[] = {
+ 				NVME_QUIRK_DISABLE_WRITE_ZEROES, },
+ 	{ PCI_VDEVICE(INTEL, 0xf1a6),	/* Intel 760p/Pro 7600p */
+ 		.driver_data = NVME_QUIRK_IGNORE_DEV_SUBNQN, },
++	{ PCI_VDEVICE(INTEL, 0xf1aa),	/* Intel 670p */
++		.driver_data = NVME_QUIRK_DMAPOOL_ALIGN_512, },
+ 	{ PCI_VDEVICE(INTEL, 0x5845),	/* Qemu emulated controller */
+ 		.driver_data = NVME_QUIRK_IDENTIFY_CNS |
+ 				NVME_QUIRK_DISABLE_WRITE_ZEROES |
+@@ -4489,6 +4491,8 @@ static const struct pci_device_id nvme_id_table[] = {
+ 		.driver_data = NVME_QUIRK_DISABLE_WRITE_ZEROES, },
+ 	{ PCI_DEVICE(0x1cc4, 0x6b04),   /* UMIS AM6B0 */
+ 		.driver_data = NVME_QUIRK_DMAPOOL_ALIGN_512, },
++	{ PCI_DEVICE(0x1cc4, 0x6c14),	/* UMIS RPJYJ1T24MML1AWY */
++		.driver_data = NVME_QUIRK_DMAPOOL_ALIGN_512, },
+ 	{ PCI_DEVICE(0x2646, 0x2262),   /* KINGSTON SKC2000 NVMe SSD */
+ 		.driver_data = NVME_QUIRK_NO_DEEPEST_PS, },
+ 	{ PCI_DEVICE(0x2646, 0x2263),   /* KINGSTON A2000 NVMe SSD  */
+@@ -4499,12 +4503,16 @@ static const struct pci_device_id nvme_id_table[] = {
+ 		.driver_data = NVME_QUIRK_DISABLE_WRITE_ZEROES, },
+ 	{ PCI_DEVICE(0x2646, 0x5016),   /* KINGSTON OM3PGP4xxxxP OS21011 NVMe SSD */
+ 		.driver_data = NVME_QUIRK_DISABLE_WRITE_ZEROES, },
++	{ PCI_DEVICE(0x2646, 0x5017),	/* Kingston NV2 */
++		.driver_data = NVME_QUIRK_DMAPOOL_ALIGN_512, },
+ 	{ PCI_DEVICE(0x2646, 0x501A),   /* KINGSTON OM8PGP4xxxxP OS21005 NVMe SSD */
+ 		.driver_data = NVME_QUIRK_DISABLE_WRITE_ZEROES, },
+ 	{ PCI_DEVICE(0x2646, 0x501B),   /* KINGSTON OM8PGP4xxxxQ OS21005 NVMe SSD */
  		.driver_data = NVME_QUIRK_DISABLE_WRITE_ZEROES, },
  	{ PCI_DEVICE(0x2646, 0x501E),   /* KINGSTON OM3PGP4xxxxQ OS21011 NVMe SSD */
  		.driver_data = NVME_QUIRK_DISABLE_WRITE_ZEROES, },
@@ -22564,6 +22836,105 @@ index 2290572..eb504b7 100644
  obj-$(CONFIG_APPLE_GMUX)	+= apple-gmux.o
  
  # ASUS
+diff --git a/drivers/platform/x86/acer-wmi.c b/drivers/platform/x86/acer-wmi.c
+index 3a018fd..aa19477 100644
+--- a/drivers/platform/x86/acer-wmi.c
++++ b/drivers/platform/x86/acer-wmi.c
+@@ -405,6 +405,7 @@ struct quirk_entry {
+ 	u8 gpu_fans;
+ 	bool hwmon;
+ 	bool platform_profile;
++	bool no_turbo_profile;
+ 	bool pwm;
+ };
+ 
+@@ -479,6 +480,7 @@ static struct quirk_entry quirk_acer_nitro_anv15_51 = {
+ 	.gpu_fans = 1,
+ 	.hwmon = true,
+ 	.platform_profile = true,
++	.no_turbo_profile = true,
+ 	.pwm = true,
+ };
+ 
+@@ -2146,6 +2148,15 @@ static int acer_toggle_turbo(void)
+ 	return turbo_led_state;
+ }
+ 
++/* The most performant thermal profile accepted by the firmware */
++static u8 acer_predator_v4_max_thermal_profile(void)
++{
++	if (quirks->no_turbo_profile)
++		return ACER_PREDATOR_V4_THERMAL_PROFILE_PERFORMANCE;
++
++	return ACER_PREDATOR_V4_THERMAL_PROFILE_TURBO;
++}
++
+ static int
+ acer_predator_v4_platform_profile_get(struct device *dev,
+ 				      enum platform_profile_option *profile)
+@@ -2157,6 +2168,11 @@ acer_predator_v4_platform_profile_get(struct device *dev,
+ 	if (err)
+ 		return err;
+ 
++	if (tp == acer_predator_v4_max_thermal_profile()) {
++		*profile = PLATFORM_PROFILE_PERFORMANCE;
++		return 0;
++	}
++
+ 	switch (tp) {
+ 	case ACER_PREDATOR_V4_THERMAL_PROFILE_TURBO:
+ 		*profile = PLATFORM_PROFILE_PERFORMANCE;
+@@ -2188,7 +2204,7 @@ acer_predator_v4_platform_profile_set(struct device *dev,
+ 
+ 	switch (profile) {
+ 	case PLATFORM_PROFILE_PERFORMANCE:
+-		tp = ACER_PREDATOR_V4_THERMAL_PROFILE_TURBO;
++		tp = acer_predator_v4_max_thermal_profile();
+ 		break;
+ 	case PLATFORM_PROFILE_BALANCED_PERFORMANCE:
+ 		tp = ACER_PREDATOR_V4_THERMAL_PROFILE_PERFORMANCE;
+@@ -2210,7 +2226,7 @@ acer_predator_v4_platform_profile_set(struct device *dev,
+ 	if (err)
+ 		return err;
+ 
+-	if (tp != ACER_PREDATOR_V4_THERMAL_PROFILE_TURBO)
++	if (tp != acer_predator_v4_max_thermal_profile())
+ 		last_non_turbo_profile = tp;
+ 
+ 	return 0;
+@@ -2220,7 +2236,9 @@ static int
+ acer_predator_v4_platform_profile_probe(void *drvdata, unsigned long *choices)
+ {
+ 	set_bit(PLATFORM_PROFILE_PERFORMANCE, choices);
+-	set_bit(PLATFORM_PROFILE_BALANCED_PERFORMANCE, choices);
++	/* Without turbo, the performance thermal profile takes its place */
++	if (!quirks->no_turbo_profile)
++		set_bit(PLATFORM_PROFILE_BALANCED_PERFORMANCE, choices);
+ 	set_bit(PLATFORM_PROFILE_BALANCED, choices);
+ 	set_bit(PLATFORM_PROFILE_QUIET, choices);
+ 	set_bit(PLATFORM_PROFILE_LOW_POWER, choices);
+@@ -2266,10 +2284,10 @@ static int acer_thermal_profile_change(void)
+ 			if (err)
+ 				return err;
+ 
+-			if (current_tp == ACER_PREDATOR_V4_THERMAL_PROFILE_TURBO)
++			if (current_tp == acer_predator_v4_max_thermal_profile())
+ 				tp = last_non_turbo_profile;
+ 			else
+-				tp = ACER_PREDATOR_V4_THERMAL_PROFILE_TURBO;
++				tp = acer_predator_v4_max_thermal_profile();
+ 
+ 			err = WMID_gaming_set_misc_setting(
+ 				ACER_WMID_MISC_SETTING_PLATFORM_PROFILE, tp);
+@@ -2277,7 +2295,7 @@ static int acer_thermal_profile_change(void)
+ 				return err;
+ 
+ 			/* Store last profile for toggle */
+-			if (current_tp != ACER_PREDATOR_V4_THERMAL_PROFILE_TURBO)
++			if (current_tp != acer_predator_v4_max_thermal_profile())
+ 				last_non_turbo_profile = current_tp;
+ 
+ 			platform_profile_notify(platform_profile_device);
 diff --git a/drivers/platform/x86/amd/hfi/hfi.c b/drivers/platform/x86/amd/hfi/hfi.c
 index 86a7f43..73e5320 100644
 --- a/drivers/platform/x86/amd/hfi/hfi.c
@@ -41975,120 +42346,10 @@ index c5b19b8..1b4dc6c 100644
  };
  
  static int __init init_fork_sysctl(void)
-diff --git a/kernel/locking/rwsem.c b/kernel/locking/rwsem.c
-index b9c180a..828b271 100644
---- a/kernel/locking/rwsem.c
-+++ b/kernel/locking/rwsem.c
-@@ -59,7 +59,9 @@
-  * A fast path reader optimistic lock stealing is supported when the rwsem
-  * is previously owned by a writer and the following conditions are met:
-  *  - rwsem is not currently writer owned
-- *  - the handoff isn't set.
-+ *  - the handoff isn't set
-+ *  - a writer isn't at the head of the wait queue while the rwsem was last
-+ *    held by a reader.
-  */
- #define RWSEM_READER_OWNED	(1UL << 0)
- #define RWSEM_NONSPINNABLE	(1UL << 1)
-@@ -1016,49 +1018,57 @@ static inline void rwsem_cond_wake_waiter(struct rw_semaphore *sem, long count,
- static struct rw_semaphore __sched *
- rwsem_down_read_slowpath(struct rw_semaphore *sem, long count, unsigned int state)
- {
--	long adjustment = -RWSEM_READER_BIAS;
-+	bool reader_owned = atomic_long_read(&sem->owner) & RWSEM_READER_OWNED;
- 	long rcnt = (count >> RWSEM_READER_SHIFT);
-+	long adjustment = -RWSEM_READER_BIAS;
- 	struct rwsem_waiter waiter, *first;
- 	DEFINE_WAKE_Q(wake_q);
- 
--	/*
--	 * To prevent a constant stream of readers from starving a sleeping
--	 * writer, don't attempt optimistic lock stealing if the lock is
--	 * very likely owned by readers.
--	 */
--	if ((atomic_long_read(&sem->owner) & RWSEM_READER_OWNED) &&
--	    (rcnt > 1) && !(count & RWSEM_WRITER_LOCKED))
--		goto queue;
--
- 	/*
- 	 * Reader optimistic lock stealing.
- 	 */
- 	if (!(count & (RWSEM_WRITER_LOCKED | RWSEM_FLAG_HANDOFF))) {
--		rwsem_set_reader_owned(sem);
--		lockevent_inc(rwsem_rlock_steal);
--
- 		/*
--		 * Wake up other readers in the wait queue if it is
--		 * the first reader.
-+		 * To prevent a constant stream of readers from starving a
-+		 * sleeping writer, don't attempt optimistic lock stealing if
-+		 * the lock is very likely owned by readers.
- 		 */
-+		if (reader_owned && rcnt > 1)
-+			goto queue;
-+
- 		if ((rcnt == 1) && (count & RWSEM_FLAG_WAITERS)) {
- 			raw_spin_lock_irq(&sem->wait_lock);
--			if (sem->first_waiter)
--				rwsem_mark_wake(sem, RWSEM_WAKE_READ_OWNED,
--						&wake_q);
-+			first = sem->first_waiter;
-+			/*
-+			 * If a reader last held this lock, let a queued writer
-+			 * take precedence to avoid writer starvation.
-+			 */
-+			if (reader_owned && first &&
-+			    first->type == RWSEM_WAITING_FOR_WRITE)
-+				goto queue_locked;
-+
-+			rwsem_set_reader_owned(sem);
-+			/* If first reader, wake other readers in queue. */
-+			if (first)
-+				rwsem_mark_wake(sem, RWSEM_WAKE_READ_OWNED, &wake_q);
- 			raw_spin_unlock_irq(&sem->wait_lock);
- 			wake_up_q(&wake_q);
-+		} else {
-+			rwsem_set_reader_owned(sem);
- 		}
-+
-+		lockevent_inc(rwsem_rlock_steal);
- 		return sem;
- 	}
- 
- queue:
-+	raw_spin_lock_irq(&sem->wait_lock);
-+queue_locked:
- 	waiter.task = current;
- 	waiter.type = RWSEM_WAITING_FOR_READ;
- 	waiter.timeout = jiffies + RWSEM_WAIT_TIMEOUT;
- 	waiter.handoff_set = false;
- 
--	raw_spin_lock_irq(&sem->wait_lock);
- 	first = sem->first_waiter;
- 	if (!first) {
- 		/*
 diff --git a/kernel/sched/core.c b/kernel/sched/core.c
-index 4fa1c4b..2f140b2 100644
+index 4fa1c4b..51f4e8c 100644
 --- a/kernel/sched/core.c
 +++ b/kernel/sched/core.c
-@@ -701,7 +701,7 @@ void raw_spin_rq_lock_nested(struct rq *rq, int subclass)
- 
- 	/* Matches synchronize_rcu() in __sched_core_enable() */
- 	preempt_disable();
--	if (sched_core_disabled()) {
-+	if (likely(sched_core_disabled())) {
- 		raw_spin_lock_nested(&rq->__lock, subclass);
- 		/* preempt_count *MUST* be > 1 */
- 		preempt_enable_no_resched();
-@@ -913,7 +913,7 @@ void update_rq_clock(struct rq *rq)
- 	scx_rq_clock_update(rq, clock);
- 
- 	delta = clock - rq->clock;
--	if (delta < 0)
-+	if (unlikely(delta < 0))
- 		return;
- 	rq->clock += delta;
- 
 @@ -5175,7 +5175,7 @@ static inline void prepare_task(struct task_struct *next)
  	WRITE_ONCE(next->on_cpu, 1);
  }
@@ -42143,42 +42404,8 @@ index 4fa1c4b..2f140b2 100644
  	__releases(__rq_lockp(this_rq()))
  {
  	struct rq *rq = this_rq();
-@@ -6332,7 +6332,7 @@ pick_next_task(struct rq *rq, struct rq_flags *rf)
- 	struct rq *rq_i;
- 	bool need_sync = false;
- 
--	if (!sched_core_enabled(rq))
-+	if (likely(!sched_core_enabled(rq)))
- 		return __pick_next_task(rq, rf);
- 
- 	cpu = cpu_of(rq);
-@@ -7909,7 +7909,7 @@ out_unlock:
- #if !defined(CONFIG_PREEMPTION)
- int __sched __cond_resched(void)
- {
--	if (should_resched(0) && !irqs_disabled()) {
-+	if (unlikely(should_resched(0) && !irqs_disabled())) {
- 		preempt_schedule_common();
- 		return 1;
- 	}
-diff --git a/kernel/sched/debug.c b/kernel/sched/debug.c
-index dcf9b1d..3ad8e6e 100644
---- a/kernel/sched/debug.c
-+++ b/kernel/sched/debug.c
-@@ -628,7 +628,11 @@ static void debugfs_fair_server_init(void)
- }
- 
- #ifdef CONFIG_FAIR_GROUP_SCHED
-+#ifdef CONFIG_CACHY
-+static int cgroup_mode = 3;
-+#else
- static int cgroup_mode = 2;
-+#endif
- 
- /* See __sched_cgroup_mode_update(). */
- static const char *cgroup_mode_str[] = {
 diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
-index 96e6a3b..34c6ec3 100644
+index 96e6a3b..b2d68a2 100644
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
 @@ -82,10 +82,19 @@ unsigned int sysctl_sched_tunable_scaling = SCHED_TUNABLESCALING_LOG;
@@ -42437,46 +42664,7 @@ index 96e6a3b..34c6ec3 100644
  	/*
  	 * Memory is pinned to only one NUMA node via cpuset.mems, naturally
  	 * no page can be migrated.
-@@ -5170,7 +5193,12 @@ static long calc_up_shares(struct cfs_rq *cfs_rq)
- 	return READ_ONCE(tg->shares);
- }
- 
-+#ifdef CONFIG_CACHY
-+DEFINE_STATIC_CALL(calc_group_shares, calc_max_shares);
-+#else
- DEFINE_STATIC_CALL(calc_group_shares, calc_concur_shares);
-+#endif
-+
- 
- void __sched_cgroup_mode_update(int mode)
- {
-@@ -11992,6 +12020,17 @@ static inline bool sched_asym(struct sched_domain *sd, int dst_cpu, int src_cpu)
- 		sched_asym_prefer(dst_cpu, src_cpu);
- }
- 
-+/*
-+ * Newidle scans within the LLC bypass NI_RANDOM. Leave priority-only
-+ * pushes to periodic and NOHZ idle balancing so short idle gaps don't
-+ * trigger a stop on another CPU.
-+ */
-+static inline bool newidle_skip_asym_push(struct lb_env *env)
-+{
-+	return env->idle == CPU_NEWLY_IDLE && (env->sd->flags & SD_SHARE_LLC) &&
-+	       !sched_feat(NI_ASYM_PUSH);
-+}
-+
- /**
-  * sched_group_asym - Check if the destination CPU can do asym_packing balance
-  * @env:	The load balancing environment
-@@ -12236,6 +12275,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
- {
- 	int i, nr_running, local_group, sd_flags = env->sd->flags;
- 	bool balancing_at_rd = !env->sd->parent;
-+	bool waiting = false;
- 
- 	memset(sgs, 0, sizeof(*sgs));
- 
-@@ -12250,7 +12290,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
+@@ -12250,7 +12273,7 @@ static inline void update_sg_lb_stats(struct lb_env *env,
  		sgs->group_runnable += cpu_runnable(rq);
  		sgs->sum_h_nr_running += rq->cfs.h_nr_runnable;
  
@@ -42485,31 +42673,7 @@ index 96e6a3b..34c6ec3 100644
  		sgs->sum_nr_running += nr_running;
  
  		if (cpu_overutilized(i))
-@@ -12283,6 +12323,9 @@ static inline void update_sg_lb_stats(struct lb_env *env,
- 		if (balancing_at_rd && nr_running > 1)
- 			*sg_overloaded = 1;
- 
-+		if (nr_running > 1 && rq->cfs.h_nr_runnable)
-+			waiting = true;
-+
- #ifdef CONFIG_NUMA_BALANCING
- 		/* Only fbq_classify_group() uses this to classify NUMA groups */
- 		if (sd_flags & SD_NUMA) {
-@@ -12326,8 +12369,12 @@ static inline void update_sg_lb_stats(struct lb_env *env,
- 	sgs->group_weight = group->group_weight;
- 
- 	if (!local_group) {
--		/* Check if dst CPU is idle and preferred to this group */
-+		/*
-+		 * Without priority pushes, a group with one task per busy
-+		 * CPU must not hide a group with work we can pull.
-+		 */
- 		if (env->idle && sgs->sum_h_nr_running &&
-+		    (waiting || !newidle_skip_asym_push(env)) &&
- 		    sched_group_asym(env, sgs, group))
- 			sgs->group_asym_packing = 1;
- 
-@@ -12514,6 +12561,13 @@ has_spare:
+@@ -12514,6 +12537,13 @@ has_spare:
  #ifdef CONFIG_NUMA_BALANCING
  static inline enum fbq_type fbq_classify_group(struct sg_lb_stats *sgs)
  {
@@ -42523,7 +42687,7 @@ index 96e6a3b..34c6ec3 100644
  	if (sgs->sum_h_nr_running > sgs->nr_numa_running)
  		return regular;
  	if (sgs->sum_h_nr_running > sgs->nr_preferred_running)
-@@ -12523,6 +12577,8 @@ static inline enum fbq_type fbq_classify_group(struct sg_lb_stats *sgs)
+@@ -12523,6 +12553,8 @@ static inline enum fbq_type fbq_classify_group(struct sg_lb_stats *sgs)
  
  static inline enum fbq_type fbq_classify_rq(struct rq *rq)
  {
@@ -42532,7 +42696,7 @@ index 96e6a3b..34c6ec3 100644
  	if (rq->nr_running > rq->nr_numa_running)
  		return regular;
  	if (rq->nr_running > rq->nr_preferred_running)
-@@ -12824,17 +12880,20 @@ sched_balance_find_dst_group(struct sched_domain *sd, struct task_struct *p, int
+@@ -12824,17 +12856,20 @@ sched_balance_find_dst_group(struct sched_domain *sd, struct task_struct *p, int
  		if (sd->flags & SD_NUMA) {
  			int imb_numa_nr = sd->imb_numa_nr;
  #ifdef CONFIG_NUMA_BALANCING
@@ -42559,7 +42723,7 @@ index 96e6a3b..34c6ec3 100644
  #endif /* CONFIG_NUMA_BALANCING */
  			/*
  			 * Otherwise, keep the task close to the wakeup source
-@@ -13117,7 +13176,8 @@ static inline void calculate_imbalance(struct lb_env *env, struct sd_lb_stats *s
+@@ -13117,7 +13152,8 @@ static inline void calculate_imbalance(struct lb_env *env, struct sd_lb_stats *s
  			return;
  		}
  
@@ -42569,34 +42733,7 @@ index 96e6a3b..34c6ec3 100644
  			/*
  			 * When prefer sibling, evenly spread running tasks on
  			 * groups.
-@@ -13558,16 +13618,21 @@ asym_active_balance(struct lb_env *env)
- 	/*
- 	 * ASYM_PACKING needs to force migrate tasks from busy but lower
- 	 * priority CPUs in order to pack all tasks in the highest priority
--	 * CPUs. When done between cores, do it only if the whole core if the
--	 * whole core is idle.
-+	 * CPUs. When balancing between cores, require the entire
-+	 * destination core to be idle.
- 	 *
- 	 * If @env::src_cpu is an SMT core with busy siblings, let
- 	 * the lower priority @env::dst_cpu help it. Do not follow
- 	 * CPU priority.
- 	 */
--	return env->idle && sched_use_asym_prio(env->sd, env->dst_cpu) &&
--	       (sched_asym_prefer(env->dst_cpu, env->src_cpu) ||
--		!sched_use_asym_prio(env->sd, env->src_cpu));
-+	if (!env->idle || !sched_use_asym_prio(env->sd, env->dst_cpu))
-+		return false;
-+
-+	if (!newidle_skip_asym_push(env) &&
-+	    sched_asym_prefer(env->dst_cpu, env->src_cpu))
-+		return true;
-+
-+	return !sched_use_asym_prio(env->sd, env->src_cpu);
- }
- 
- static inline bool
-@@ -13815,12 +13880,15 @@ redo:
+@@ -13815,12 +13851,15 @@ redo:
  		 * still unbalanced. ld_moved simply stays zero, so it is
  		 * correctly treated as an imbalance.
  		 */
@@ -42614,99 +42751,6 @@ index 96e6a3b..34c6ec3 100644
  		/*
  		 * cur_ld_moved - load moved in current iteration
  		 * ld_moved     - cumulative load moved across iterations
-@@ -14187,7 +14255,7 @@ static inline void update_newidle_stats(struct sched_domain *sd, unsigned int su
- 	sd->newidle_call++;
- 	sd->newidle_success += success;
- 
--	if (sd->newidle_call >= 1024) {
-+	if (sd->newidle_call >= 512) {
- 		u64 now = sched_clock();
- 		s64 delta = now - sd->newidle_stamp;
- 		sd->newidle_stamp = now;
-@@ -14200,18 +14268,18 @@ static inline void update_newidle_stats(struct sched_domain *sd, unsigned int su
- 			/*
- 			 * ratio  delta   freq
- 			 *
--			 * 1024 -  4  s -  128 Hz
--			 *  512 -  2  s -  256 Hz
--			 *  256 -  1  s -  512 Hz
--			 *  128 - .5  s - 1024 Hz
--			 *   64 - .25 s - 2048 Hz
-+			 *  512 -  4  s -  128 Hz
-+			 *  256 -  2  s -  256 Hz
-+			 *  128 -  1  s -  512 Hz
-+			 *   64 - .5  s - 1024 Hz
-+			 *   32 - .25 s - 2048 Hz
- 			 */
--			ratio = delta >> 22;
-+			ratio = delta >> 23;
- 		}
- 
- 		ratio += sd->newidle_success;
- 
--		sd->newidle_ratio = min(1024, ratio);
-+		sd->newidle_ratio = min(512, ratio);
- 		sd->newidle_call /= 2;
- 		sd->newidle_success /= 2;
- 	}
-@@ -14938,19 +15006,38 @@ static int sched_balance_newidle(struct rq *this_rq, struct rq_flags *rf)
- 		if (sd->flags & SD_BALANCE_NEWIDLE) {
- 			unsigned int weight = 1;
- 
--			if (sched_feat(NI_RANDOM) && sd->newidle_ratio < 1024) {
-+			/*
-+			 * While unlocked or scanning lower domains, a local
-+			 * wakeup may already be queued or pending on this_rq.
-+			 * Stop pulling remote tasks to avoid collisions and
-+			 * involuntary preemptions.
-+			 */
-+			if (this_rq->ttwu_pending ||
-+			    READ_ONCE(this_rq->cfs.h_nr_queued)) {
-+				break;
-+			}
-+
-+			/*
-+			 * Always run newidle immediately within the local L3
-+			 * domain (SMT/MC). Only throttle cross-CCD (DIE) scans
-+			 * where !SD_SHARE_LLC, with a 16/512 (~3.1%) floor.
-+			 */
-+			if (sched_feat(NI_RANDOM) &&
-+			    !(sd->flags & SD_SHARE_LLC) &&
-+			    sd->newidle_ratio < 512) {
- 				/*
--				 * Throw a 1k sided dice; and only run
-+				 * Throw a 512 sided dice; and only run
- 				 * newidle_balance according to the success
- 				 * rate.
- 				 */
--				u32 d1k = sched_rng() % 1024;
--				weight = 1 + sd->newidle_ratio;
--				if (d1k > weight) {
-+				u32 d512 = sched_rng() % 512;
-+				weight = clamp_t(unsigned int,
-+						 1 + sd->newidle_ratio, 16, 512);
-+				if (d512 > weight) {
- 					update_newidle_stats(sd, 0);
- 					continue;
- 				}
--				weight = (1024 + weight/2) / weight;
-+				weight = (512 + weight/2) / weight;
- 			}
- 
- 			pulled_task = sched_balance_rq(this_cpu, this_rq,
-diff --git a/kernel/sched/features.h b/kernel/sched/features.h
-index 8f0dee8..6657606 100644
---- a/kernel/sched/features.h
-+++ b/kernel/sched/features.h
-@@ -141,4 +141,7 @@ SCHED_FEAT(LATENCY_WARN, false)
-  * Do newidle balancing proportional to its success rate using randomization.
-  */
- SCHED_FEAT(NI_RANDOM, true)
--SCHED_FEAT(NI_RATE, true)
-+SCHED_FEAT(NI_RATE, false)
-+
-+/* Let newidle push running tasks to higher-priority CPUs within the LLC. */
-+SCHED_FEAT(NI_ASYM_PUSH, false)
 diff --git a/kernel/sched/sched.h b/kernel/sched/sched.h
 index 804c703..2c0a5e3 100644
 --- a/kernel/sched/sched.h
